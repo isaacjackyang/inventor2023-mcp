@@ -1,0 +1,9 @@
+{
+  "steps":[
+    {"op":"sketch","input":{"name":"Outline","plane":"XY","entities":[{"kind":"rectangle","a":[-60,-20],"b":[60,20]}]}},
+    {"op":"extrude","input":{"name":"Blank","sketch":"Outline","distance_mm":4,"operation":"join","direction":"positive"}},
+    {"op":"sketch","input":{"name":"PocketCircle","plane":"XY","entities":[{"kind":"circle","center":[0,0],"diameter_mm":10}]}},
+    {"op":"extrude","input":{"name":"Pocket","sketch":"PocketCircle","distance_mm":2,"operation":"cut","direction":"positive"}},
+    {"op":"client_feature","input":{"name":"PocketGroup","feature_type":"PocketSeries","elements":[{"kind":"feature","name":"Pocket"}]}}
+  ]
+}

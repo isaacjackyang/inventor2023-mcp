@@ -1,0 +1,77 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "name": "Section",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "polygon",
+            "points": [
+              [
+                -15,
+                6
+              ],
+              [
+                -15,
+                14
+              ],
+              [
+                -8,
+                14
+              ],
+              [
+                -8,
+                30
+              ],
+              [
+                -5,
+                30
+              ],
+              [
+                -2,
+                24
+              ],
+              [
+                2,
+                24
+              ],
+              [
+                5,
+                30
+              ],
+              [
+                8,
+                30
+              ],
+              [
+                8,
+                14
+              ],
+              [
+                15,
+                14
+              ],
+              [
+                15,
+                6
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "revolve",
+      "input": {
+        "name": "Pulley",
+        "sketch": "Section",
+        "axis": "X",
+        "direction": "positive",
+        "angle_deg": 360,
+        "operation": "join"
+      }
+    }
+  ]
+}

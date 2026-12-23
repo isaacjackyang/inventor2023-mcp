@@ -1,0 +1,27 @@
+{
+  "steps":[
+    {"op":"constrained_sketch","input":{
+      "name":"KnotCap","plane":"XY","parameter_prefix":"KnotDim",
+      "network":{
+        "points_mm":[[0,0],[0,20],[40,20],[40,0],[40,-10],[0,-10]],
+        "lines":[[4,5],[5,6],[6,1]],
+        "control_splines":[[1,2,3,4]],
+        "constraints":[
+          {"kind":"ground","point":1},
+          {"kind":"horizontal_align","points":[1,4]},
+          {"kind":"distance","points":[1,4]},
+          {"kind":"vertical","line":1},
+          {"kind":"horizontal","line":2},
+          {"kind":"vertical","line":3},
+          {"kind":"distance","points":[1,6]}
+        ]
+      }
+    }},
+    {"op":"extrude","input":{"name":"KnotBlank","sketch":"KnotCap","operation":"new_body","direction":"positive","distance_mm":6}},
+    {"op":"spatial_curve","input":{
+      "name":"KnotRail","curve":{"kind":"control_spline","points_mm":[[0,0,9],[12,6,14],[21,-5,22],[37,9,26],[44,12,12]]}
+    }},
+    {"op":"insert_control_knots","input":{"sketch":"KnotCap","spatial":false,"index":1,"fractions":[0.25,0.7]}},
+    {"op":"insert_control_knots","input":{"sketch":"KnotRail","spatial":true,"index":1,"fractions":[0.72,0.31]}}
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"LowerArc","plane":"XY","entities":[
+      {"kind":"arc","start":[40,0],"mid":[0,40],"end":[-40,0]}
+    ]}},
+    {"op":"work_geometry","input":{"name":"UpperLevel","kind":"offset_plane","plane":"XY","offset_mm":60}},
+    {"op":"sketch","input":{"name":"UpperArc","plane":"UpperLevel","entities":[
+      {"kind":"arc","start":[25,0],"mid":[0,25],"end":[-25,0]}
+    ]}},
+    {"op":"sheet_feature","input":{"name":"Reducer","feature":{
+      "kind":"lofted_flange","profiles":[
+        {"sketch":"LowerArc","curves":[{"kind":"arc","index":1}]},
+        {"sketch":"UpperArc","curves":[{"kind":"arc","index":1}]}
+      ],"output":{"kind":"die_formed"},"thickness_mm":1.5,"direction":"positive"
+    }}}
+  ]
+}

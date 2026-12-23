@@ -1,0 +1,32 @@
+{
+  "direction": [
+    0,
+    0.6,
+    0.8
+  ],
+  "external": {
+    "occurrence": [
+      "Inserts",
+      "Shaft"
+    ],
+    "body": 1,
+    "faces": [
+      {
+        "face": 2
+      },
+      {
+        "face": 6
+      }
+    ]
+  },
+  "internal": {
+    "occurrence": "Sleeve",
+    "body": 1,
+    "faces": [
+      {
+        "face": 1
+      }
+    ]
+  },
+  "minimum_mm": 8
+}

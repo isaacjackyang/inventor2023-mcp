@@ -1,0 +1,50 @@
+{
+  "steps": [
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "InclinedOval",
+        "parameter_prefix": "Orbit",
+        "auto_complete": true,
+        "network": {
+          "points_mm": [],
+          "lines": [],
+          "ellipses": [
+            {
+              "center_mm": [10, 20, 30],
+              "normal": [0, -3, 4],
+              "major_axis": [1, 0, 0],
+              "major_radius_mm": 15,
+              "minor_radius_mm": 8,
+              "linked": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "DetachedOval",
+        "network": {
+          "points_mm": [[25, 20, 30]],
+          "lines": [],
+          "ellipses": [
+            {
+              "center_mm": [10, 20, 30],
+              "normal": [0, -3, 4],
+              "major_axis": [1, 0, 0],
+              "major_radius_mm": 15,
+              "minor_radius_mm": 8,
+              "linked": false
+            }
+          ],
+          "constraints": [
+            {"kind": "ground_ellipse", "ellipse": 1},
+            {"kind": "on_ellipse", "ellipse": 1, "point": 1}
+          ]
+        }
+      }
+    }
+  ]
+}

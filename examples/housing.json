@@ -1,0 +1,36 @@
+{
+  "steps": [
+    {
+      "op": "cage_solid",
+      "input": {
+        "name": "Housing",
+        "shape": {
+          "seed": {
+            "kind": "box",
+            "size_mm": [
+              70,
+              44,
+              26
+            ]
+          },
+          "edits": [
+            {
+              "action": "extrude",
+              "face": 2,
+              "delta_mm": [
+                0,
+                0,
+                12
+              ],
+              "inset_fraction": 0.25
+            },
+            {
+              "action": "subdivide",
+              "levels": 2
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

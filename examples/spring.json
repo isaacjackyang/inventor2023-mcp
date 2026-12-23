@@ -1,0 +1,33 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "name": "Wire",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "circle",
+            "diameter_mm": 2,
+            "center": [
+              0,
+              12
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "coil",
+      "input": {
+        "name": "CompressionSpring",
+        "sketch": "Wire",
+        "axis": "X",
+        "pitch_mm": 6,
+        "turns": 8,
+        "clockwise": true,
+        "operation": "join"
+      }
+    }
+  ]
+}

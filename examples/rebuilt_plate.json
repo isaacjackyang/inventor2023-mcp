@@ -1,0 +1,204 @@
+{
+  "steps": [
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "Level001",
+        "origin_mm": [
+          0.0,
+          0.0,
+          -2.0
+        ],
+        "x_direction": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "y_direction": [
+          -0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "kind": "polygon",
+            "points": [
+              [
+                -30.0,
+                -20.0
+              ],
+              [
+                -30.0,
+                20.0
+              ],
+              [
+                30.0,
+                20.0
+              ],
+              [
+                30.0,
+                -20.0
+              ]
+            ]
+          }
+        ],
+        "name": "StockProfile",
+        "plane": "Level001"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "direction": "positive",
+        "distance_mm": 10.0,
+        "name": "Stock",
+        "operation": "new_body",
+        "sketch": "StockProfile"
+      },
+      "op": "extrude"
+    },
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "Level002",
+        "origin_mm": [
+          -0.0,
+          -0.0,
+          8.0
+        ],
+        "x_direction": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "y_direction": [
+          -0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "center": [
+              15.0,
+              0.0
+            ],
+            "diameter_mm": 16.0,
+            "kind": "circle"
+          }
+        ],
+        "name": "Boss001Profile",
+        "plane": "Level002"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "first": {
+          "index": 1,
+          "kind": "circle"
+        },
+        "parameter": "Boss001Diameter",
+        "relation": "diameter",
+        "sketch": "Boss001Profile",
+        "text_mm": [
+          26.2,
+          11.2
+        ]
+      },
+      "op": "sketch_constraint"
+    },
+    {
+      "input": {
+        "direction": "positive",
+        "distance_mm": 6.0,
+        "name": "Boss001",
+        "operation": "join",
+        "sketch": "Boss001Profile"
+      },
+      "op": "extrude"
+    },
+    {
+      "input": {
+        "centers_mm": [
+          [
+            -15.0,
+            0.0
+          ]
+        ],
+        "diameter_mm": 8.0,
+        "direction": "negative",
+        "name": "Bore001",
+        "plane": "Level002",
+        "recess": {
+          "depth_mm": 3.0,
+          "diameter_mm": 14.0,
+          "kind": "counterbore"
+        }
+      },
+      "op": "hole"
+    },
+    {
+      "input": {
+        "centers_mm": [
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "depth_mm": 4.0,
+        "diameter_mm": 4.0,
+        "direction": "positive",
+        "name": "Bore002",
+        "plane": "Level001"
+      },
+      "op": "hole"
+    },
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "Level003",
+        "origin_mm": [
+          -0.0,
+          -0.0,
+          14.0
+        ],
+        "x_direction": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "y_direction": [
+          -0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "centers_mm": [
+          [
+            15.0,
+            0.0
+          ]
+        ],
+        "diameter_mm": 6.0,
+        "direction": "negative",
+        "name": "Bore003",
+        "plane": "Level003"
+      },
+      "op": "hole"
+    }
+  ]
+}

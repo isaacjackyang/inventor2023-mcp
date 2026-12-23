@@ -1,0 +1,45 @@
+{
+  "design": {
+    "name": "Latch",
+    "shape": {
+      "kind": "snap_fit",
+      "side": "hook",
+      "arm_mm": 3,
+      "width_mm": 8,
+      "length_mm": 26,
+      "tooth_mm": 2.5,
+      "land_mm": 2,
+      "ramp_mm": 7,
+      "engagement_mm": 1.5,
+      "gap_mm": 0.5,
+      "keeper_mm": 4
+    }
+  },
+  "positions": [
+    {
+      "offset_mm": 15,
+      "deflection_mm": 0
+    },
+    {
+      "offset_mm": 9.25,
+      "deflection_mm": 1.005
+    },
+    {
+      "offset_mm": 6.75,
+      "deflection_mm": 1.42
+    },
+    {
+      "offset_mm": 4.875,
+      "deflection_mm": 1.544
+    },
+    {
+      "offset_mm": 0,
+      "deflection_mm": 1.544
+    },
+    {
+      "offset_mm": 0,
+      "deflection_mm": 0
+    }
+  ],
+  "clearance_mm": 0.035
+}

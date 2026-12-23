@@ -1,0 +1,13 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"plane":"XY","name":"Ring","entities":[
+      {"kind":"circle","center":[0,0],"diameter_mm":40},
+      {"kind":"circle","center":[0,0],"diameter_mm":20}
+    ]}},
+    {"op":"extrude","input":{"name":"Sleeve","sketch":"Ring","distance_mm":20,"direction":"positive","operation":"new_body"}},
+    {"op":"work_geometry","input":{"name":"CutPlane","kind":"offset_plane","plane":"XY","offset_mm":10}},
+    {"op":"sketch","input":{"plane":"CutPlane","name":"MidSection","entities":[
+      {"kind":"project_cut","name":"SleeveSection"}
+    ]}}
+  ]
+}

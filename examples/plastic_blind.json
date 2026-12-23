@@ -1,0 +1,31 @@
+{
+  "steps": [
+    {
+      "op": "plastic",
+      "input": {
+        "name": "Post",
+        "shape": {
+          "kind": "boss",
+          "panel": {
+            "width_mm": 56,
+            "height_mm": 42,
+            "thickness_mm": 2
+          },
+          "center_mm": [
+            23,
+            20
+          ],
+          "outer_diameter_mm": 12,
+          "bore_mm": 6,
+          "rise_mm": 14,
+          "ribs": {
+            "width_mm": 2,
+            "span_mm": 26,
+            "rise_mm": 7
+          },
+          "bore_depth_mm": 8
+        }
+      }
+    }
+  ]
+}

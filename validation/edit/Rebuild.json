@@ -1,0 +1,114 @@
+{
+  "source": {
+    "kind": "snapshot",
+    "state": {
+      "target": {
+        "name": "Channel",
+        "kind": "sweep"
+      },
+      "participants": [
+        "Stock:1"
+      ],
+      "definition": {
+        "kind": "sweep",
+        "path": [
+          {
+            "source": {
+              "sketch": "Sketch 4",
+              "curve": "line",
+              "index": 1
+            },
+            "from_mm": [
+              70,
+              40,
+              20
+            ],
+            "to_mm": [
+              70,
+              40,
+              8
+            ],
+            "length_mm": 12
+          }
+        ]
+      }
+    },
+    "curves": [
+      {
+        "source": {
+          "sketch": "Deeper",
+          "curve": "line",
+          "index": 1
+        },
+        "from_mm": [
+          70,
+          40,
+          20
+        ],
+        "to_mm": [
+          70,
+          40,
+          12
+        ],
+        "length_mm": 8
+      },
+      {
+        "source": {
+          "sketch": "Deeper",
+          "curve": "arc",
+          "index": 1
+        },
+        "from_mm": [
+          70,
+          40,
+          12
+        ],
+        "to_mm": [
+          70,
+          45,
+          7
+        ],
+        "length_mm": 7.853981633974483
+      },
+      {
+        "source": {
+          "sketch": "Deeper",
+          "curve": "line",
+          "index": 2
+        },
+        "from_mm": [
+          70,
+          45,
+          7
+        ],
+        "to_mm": [
+          70,
+          52,
+          7
+        ],
+        "length_mm": 7
+      }
+    ]
+  },
+  "change": {
+    "kind": "sweep_rebuild",
+    "replace_feature_key": "0000000000000000000000000000000000000000000000000000000000000000",
+    "path": [
+      {
+        "sketch": "Deeper",
+        "curve": "line",
+        "index": 1
+      },
+      {
+        "sketch": "Deeper",
+        "curve": "arc",
+        "index": 1
+      },
+      {
+        "sketch": "Deeper",
+        "curve": "line",
+        "index": 2
+      }
+    ]
+  }
+}

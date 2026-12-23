@@ -1,0 +1,34 @@
+{
+  "steps": [
+    {
+      "op": "plastic",
+      "input": {
+        "name": "Sill",
+        "shape": {
+          "kind": "rest",
+          "panel": {
+            "width_mm": 50,
+            "height_mm": 36,
+            "thickness_mm": 2.5
+          },
+          "center_mm": [
+            27,
+            16
+          ],
+          "foot_mm": [
+            23,
+            20
+          ],
+          "seat_mm": [
+            14,
+            8
+          ],
+          "foot_rise_mm": 5.0,
+          "seat_rise_mm": 7.0,
+          "foot_draft_deg": 8.0,
+          "seat_draft_deg": 5.0
+        }
+      }
+    }
+  ]
+}

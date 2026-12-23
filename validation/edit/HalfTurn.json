@@ -1,0 +1,29 @@
+{
+  "source": {
+    "kind": "snapshot",
+    "state": {
+      "target": {
+        "name": "HalfTurn",
+        "kind": "revolve"
+      },
+      "participants": [
+        "Stock:1"
+      ],
+      "definition": {
+        "kind": "revolve",
+        "extent": {
+          "direction": "positive",
+          "angle_deg": 180
+        },
+        "independent": true
+      }
+    }
+  },
+  "change": {
+    "kind": "revolve",
+    "extent": {
+      "direction": "positive",
+      "angle_deg": 135
+    }
+  }
+}

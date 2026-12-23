@@ -1,0 +1,119 @@
+{
+  "steps": [
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "Level001",
+        "origin_mm": [
+          -0.0,
+          -0.0,
+          -2.0
+        ],
+        "x_direction": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "y_direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "end": [
+              16.0,
+              0.0
+            ],
+            "kind": "arc",
+            "mid": [
+              -11.313708498984763,
+              -11.31370849898476
+            ],
+            "start": [
+              9.797174393179e-16,
+              16.0
+            ]
+          },
+          {
+            "end": [
+              0.0,
+              0.0
+            ],
+            "kind": "line",
+            "start": [
+              16.0,
+              0.0
+            ]
+          },
+          {
+            "end": [
+              9.797174393179e-16,
+              16.0
+            ],
+            "kind": "line",
+            "start": [
+              0.0,
+              0.0
+            ]
+          }
+        ],
+        "name": "StockProfile",
+        "plane": "Level001"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "direction": "positive",
+        "distance_mm": 10.0,
+        "name": "Stock",
+        "operation": "new_body",
+        "sketch": "StockProfile"
+      },
+      "op": "extrude"
+    },
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "Level002",
+        "origin_mm": [
+          0.0,
+          0.0,
+          8.0
+        ],
+        "x_direction": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "y_direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "centers_mm": [
+          [
+            -7.0,
+            -5.0
+          ]
+        ],
+        "diameter_mm": 6.0,
+        "direction": "negative",
+        "name": "Bore001",
+        "plane": "Level002"
+      },
+      "op": "hole"
+    }
+  ]
+}

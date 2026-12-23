@@ -1,0 +1,213 @@
+{
+  "steps": [
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "Level001",
+        "origin_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "x_direction": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "y_direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "kind": "polygon",
+            "points": [
+              [
+                -32.0,
+                -20.0
+              ],
+              [
+                -32.0,
+                20.0
+              ],
+              [
+                32.0,
+                20.0
+              ],
+              [
+                32.0,
+                -20.0
+              ]
+            ]
+          }
+        ],
+        "name": "StockProfile",
+        "plane": "Level001"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "direction": "positive",
+        "distance_mm": 36.0,
+        "name": "Stock",
+        "operation": "new_body",
+        "sketch": "StockProfile"
+      },
+      "op": "extrude"
+    },
+    {
+      "input": {
+        "centers_mm": [
+          [
+            -5.0,
+            2.0
+          ]
+        ],
+        "diameter_mm": 6.0,
+        "direction": "positive",
+        "name": "Bore001",
+        "plane": "Level001"
+      },
+      "op": "hole"
+    },
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "Level002",
+        "origin_mm": [
+          0.0,
+          0.0,
+          8.0
+        ],
+        "x_direction": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "y_direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "center": [
+              -5.0,
+              2.0
+            ],
+            "diameter_mm": 16.0,
+            "kind": "circle"
+          }
+        ],
+        "name": "Bore001Step01Entry",
+        "plane": "Level002"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "Level003",
+        "origin_mm": [
+          0.0,
+          0.0,
+          14.0
+        ],
+        "x_direction": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "y_direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "center": [
+              -5.0,
+              2.0
+            ],
+            "diameter_mm": 5.999999999993964,
+            "kind": "circle"
+          }
+        ],
+        "name": "Bore001Step01Neck",
+        "plane": "Level003"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "name": "Bore001Step01",
+        "operation": "cut",
+        "sections": [
+          "Bore001Step01Entry",
+          "Bore001Step01Neck"
+        ]
+      },
+      "op": "loft"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "center": [
+              -5.0,
+              2.0
+            ],
+            "diameter_mm": 16.0,
+            "kind": "circle"
+          }
+        ],
+        "name": "Bore001RecessProfile",
+        "plane": "Level001"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "first": {
+          "index": 1,
+          "kind": "circle"
+        },
+        "parameter": "Bore001RecessDiameter",
+        "relation": "diameter",
+        "sketch": "Bore001RecessProfile",
+        "text_mm": [
+          6.199999999999999,
+          13.2
+        ]
+      },
+      "op": "sketch_constraint"
+    },
+    {
+      "input": {
+        "direction": "positive",
+        "distance_mm": 8.0,
+        "name": "Bore001Recess",
+        "operation": "cut",
+        "sketch": "Bore001RecessProfile"
+      },
+      "op": "extrude"
+    }
+  ]
+}

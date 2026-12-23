@@ -1,0 +1,60 @@
+{
+  "Resize": {
+    "kind": "sweep_route",
+    "path": [
+      {
+        "segment": 1,
+        "length_mm": 7
+      },
+      {
+        "segment": 2,
+        "radius_mm": 6,
+        "angle_deg": 60
+      },
+      {
+        "segment": 3,
+        "length_mm": 8
+      }
+    ]
+  },
+  "Open": {
+    "kind": "sweep_route",
+    "path": [
+      {
+        "segment": 2,
+        "radius_mm": 4,
+        "angle_deg": 115
+      },
+      {
+        "segment": 3,
+        "length_mm": 6
+      }
+    ]
+  },
+  "Radius": {
+    "kind": "sweep_route",
+    "path": [
+      {
+        "segment": 2,
+        "radius_mm": 4.8
+      }
+    ]
+  },
+  "Guided": {
+    "kind": "sweep_route",
+    "path": [
+      {
+        "segment": 1,
+        "radius_mm": 10.5,
+        "angle_deg": 75
+      }
+    ],
+    "guide": [
+      {
+        "segment": 1,
+        "radius_mm": 9.5,
+        "angle_deg": 75
+      }
+    ]
+  }
+}

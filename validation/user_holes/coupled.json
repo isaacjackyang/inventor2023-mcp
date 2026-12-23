@@ -1,0 +1,92 @@
+{
+  "source": {
+    "kind": "snapshot",
+    "state": {
+      "definition": {
+        "centers": [
+          {
+            "anchor_mm": [
+              -10.0,
+              -10.0
+            ],
+            "mobility": "linked",
+            "position_mm": [
+              -3.0,
+              4.0
+            ],
+            "xy_parameters": [
+              {
+                "expression": "MCP_Half",
+                "name": "d10"
+              },
+              {
+                "expression": "d13 + d10 - 3 mm",
+                "name": "d11"
+              }
+            ]
+          },
+          {
+            "anchor_mm": [
+              -10.0,
+              -10.0
+            ],
+            "mobility": "linked",
+            "position_mm": [
+              7.999999999999998,
+              0.0
+            ],
+            "xy_parameters": [
+              {
+                "expression": "( d11 + d13 ) * 0.75 ul",
+                "name": "d12"
+              },
+              {
+                "expression": "MCP_Gap",
+                "name": "d13"
+              }
+            ]
+          }
+        ],
+        "kind": "hole",
+        "sketch": "Sketch 5",
+        "user_parameters": [
+          {
+            "expression": null,
+            "name": "MCP_Gap",
+            "value_mm": 10.0
+          },
+          {
+            "expression": "MCP_Span / 2 ul",
+            "name": "MCP_Half",
+            "value_mm": 7.000000000000001
+          },
+          {
+            "expression": null,
+            "name": "MCP_Span",
+            "value_mm": 14.000000000000002
+          }
+        ]
+      },
+      "participants": [
+        "Stock:1"
+      ],
+      "target": {
+        "kind": "hole",
+        "name": "Locator"
+      }
+    }
+  },
+  "change": {
+    "kind": "hole_parameters",
+    "writes": [
+      {
+        "name": "MCP_Span",
+        "value_mm": 16
+      },
+      {
+        "name": "MCP_Gap",
+        "value_mm": 8
+      }
+    ]
+  }
+}

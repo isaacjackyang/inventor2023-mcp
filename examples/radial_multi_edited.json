@@ -1,0 +1,219 @@
+{
+  "steps": [
+    {
+      "input": {
+        "direction": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "kind": "axis",
+        "name": "TurnAxis",
+        "origin_mm": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "TurnPlane",
+        "origin_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "x_direction": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "y_direction": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "kind": "polygon",
+            "points": [
+              [
+                0.0,
+                0.0
+              ],
+              [
+                8.0,
+                0.0
+              ],
+              [
+                8.0,
+                7.5
+              ],
+              [
+                60.0,
+                7.5
+              ],
+              [
+                60.0,
+                17.0
+              ],
+              [
+                8.0,
+                17.0
+              ],
+              [
+                8.0,
+                22.0
+              ],
+              [
+                0.0,
+                22.0
+              ],
+              [
+                0.0,
+                16.0
+              ],
+              [
+                0.0,
+                8.0
+              ]
+            ]
+          }
+        ],
+        "name": "TurnSection",
+        "plane": "TurnPlane"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "angle_deg": 360,
+        "axis": "TurnAxis",
+        "direction": "positive",
+        "name": "TurnedBody",
+        "operation": "join",
+        "sketch": "TurnSection"
+      },
+      "op": "revolve"
+    },
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "CrossBore001Plane",
+        "origin_mm": [
+          -18.0,
+          0.0,
+          16.0
+        ],
+        "x_direction": [
+          0.0,
+          1.0,
+          0.0
+        ],
+        "y_direction": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "centers_mm": [
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "diameter_mm": 7.0,
+        "direction": "positive",
+        "name": "CrossBore001",
+        "plane": "CrossBore001Plane"
+      },
+      "op": "hole"
+    },
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "CrossBore002Plane",
+        "origin_mm": [
+          -7.033160312805603,
+          -16.569087362144487,
+          35.0
+        ],
+        "x_direction": [
+          -0.9205048534524716,
+          0.39073112848920016,
+          0.0
+        ],
+        "y_direction": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "centers_mm": [
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "diameter_mm": 9.0,
+        "direction": "positive",
+        "name": "CrossBore002",
+        "plane": "CrossBore002Plane"
+      },
+      "op": "hole"
+    },
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "CrossBore003Plane",
+        "origin_mm": [
+          15.429011412637916,
+          -9.27068534838115,
+          50.0
+        ],
+        "x_direction": [
+          -0.5150380749100639,
+          -0.8571673007021064,
+          0.0
+        ],
+        "y_direction": [
+          0.0,
+          0.0,
+          1.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "centers_mm": [
+          [
+            0.0,
+            0.0
+          ]
+        ],
+        "diameter_mm": 5.0,
+        "direction": "positive",
+        "name": "CrossBore003",
+        "plane": "CrossBore003Plane"
+      },
+      "op": "hole"
+    }
+  ]
+}

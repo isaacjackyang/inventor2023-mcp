@@ -1,0 +1,10 @@
+{
+  "steps":[
+    {"op":"sketch","input":{"name":"LongBase","plane":"XY","entities":[{"kind":"line","start":[0,0],"end":[20,0]}]}},
+    {"op":"extrude","input":{"name":"LongSheet","sketch":"LongBase","operation":"surface","direction":"positive","distance_mm":12}},
+    {"op":"sketch","input":{"name":"ShortBaseA","plane":"XY","entities":[{"kind":"line","start":[0,0],"end":[7,0]}]}},
+    {"op":"extrude","input":{"name":"ShortSheetA","sketch":"ShortBaseA","operation":"surface","direction":"negative","distance_mm":9}},
+    {"op":"sketch","input":{"name":"ShortBaseB","plane":"XY","entities":[{"kind":"line","start":[7,0],"end":[20,0]}]}},
+    {"op":"extrude","input":{"name":"ShortSheetB","sketch":"ShortBaseB","operation":"surface","direction":"negative","distance_mm":9}}
+  ]
+}

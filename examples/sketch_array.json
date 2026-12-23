@@ -1,0 +1,63 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "plane": "XY",
+        "name": "Plate",
+        "entities": [
+          {
+            "kind": "rectangle",
+            "a": [
+              -40,
+              -30
+            ],
+            "b": [
+              40,
+              30
+            ]
+          },
+          {
+            "kind": "circle",
+            "center": [
+              -25,
+              -15
+            ],
+            "diameter_mm": 8
+          }
+        ]
+      }
+    },
+    {
+      "op": "modify_sketch",
+      "input": {
+        "sketch": "Plate",
+        "edit": {
+          "action": "grid",
+          "entities": [
+            {
+              "kind": "circle",
+              "index": 1
+            }
+          ],
+          "columns": 3,
+          "rows": 2,
+          "step_mm": [
+            25,
+            30
+          ]
+        }
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {
+        "name": "GridPlate",
+        "sketch": "Plate",
+        "direction": "positive",
+        "operation": "new_body",
+        "distance_mm": 5
+      }
+    }
+  ]
+}

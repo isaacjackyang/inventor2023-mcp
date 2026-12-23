@@ -1,0 +1,13 @@
+{
+  "steps": [
+    {"op":"work_geometry","input":{"kind":"point","name":"Anchor0","at_mm":[5,5,5]}},
+    {"op":"work_geometry","input":{"kind":"point","name":"Anchor1","at_mm":[15,5,5]}},
+    {"op":"work_geometry","input":{"kind":"point","name":"Anchor2","at_mm":[5,15,5]}},
+    {"op":"work_geometry","input":{"kind":"derived","name":"ToolAxis","method":"normal_axis","refs":[{"kind":"point","name":"Anchor0"},{"kind":"plane","name":"XY"}]}},
+    {"op":"work_geometry","input":{"kind":"derived","name":"ToolAxis","method":"normal_axis","refs":[{"kind":"point","name":"Anchor1"},{"kind":"plane","name":"XZ"}],"redefine":true}},
+    {"op":"work_geometry","input":{"kind":"derived","name":"Lateral","method":"parallel_axis","refs":[{"kind":"axis","name":"X"},{"kind":"point","name":"Anchor2"}]}},
+    {"op":"work_geometry","input":{"kind":"derived","name":"Projected","method":"projected_axis","refs":[{"kind":"axis","name":"Lateral"},{"kind":"plane","name":"XY"}]}},
+    {"op":"work_geometry","input":{"kind":"derived","name":"Frame","method":"ucs","refs":[{"kind":"point","name":"Anchor0"},{"kind":"point","name":"Anchor1"},{"kind":"point","name":"Anchor2"}]}},
+    {"op":"work_geometry","input":{"kind":"derived","name":"Frame","method":"ucs","refs":[{"kind":"point","name":"Anchor0"},{"kind":"point","name":"Anchor2"},{"kind":"point","name":"Anchor1"}],"redefine":true}}
+  ]
+}

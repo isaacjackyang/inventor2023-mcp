@@ -1,0 +1,14 @@
+{
+  "steps":[
+    {"op":"sketch","input":{"name":"NorthOne","plane":"XY","entities":[{"kind":"line","start":[0,0],"end":[11,0]}]}},
+    {"op":"extrude","input":{"name":"NorthSheetOne","sketch":"NorthOne","operation":"surface","direction":"positive","distance_mm":12}},
+    {"op":"sketch","input":{"name":"NorthTwo","plane":"XY","entities":[{"kind":"line","start":[11,0],"end":[30,0]}]}},
+    {"op":"extrude","input":{"name":"NorthSheetTwo","sketch":"NorthTwo","operation":"surface","direction":"positive","distance_mm":12}},
+    {"op":"sketch","input":{"name":"SouthOne","plane":"XY","entities":[{"kind":"line","start":[0,0],"end":[7,0]}]}},
+    {"op":"extrude","input":{"name":"SouthSheetOne","sketch":"SouthOne","operation":"surface","direction":"negative","distance_mm":8}},
+    {"op":"sketch","input":{"name":"SouthTwo","plane":"XY","entities":[{"kind":"line","start":[7,0],"end":[22,0]}]}},
+    {"op":"extrude","input":{"name":"SouthSheetTwo","sketch":"SouthTwo","operation":"surface","direction":"negative","distance_mm":8}},
+    {"op":"sketch","input":{"name":"SouthThree","plane":"XY","entities":[{"kind":"line","start":[22,0],"end":[30,0]}]}},
+    {"op":"extrude","input":{"name":"SouthSheetThree","sketch":"SouthThree","operation":"surface","direction":"negative","distance_mm":8}}
+  ]
+}

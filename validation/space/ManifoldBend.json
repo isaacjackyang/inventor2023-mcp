@@ -1,0 +1,77 @@
+{
+  "cut": {
+    "name": "ManifoldBend",
+    "participants": [
+      "Stock:1"
+    ],
+    "origin_mm": [
+      15,
+      15,
+      4
+    ],
+    "direction": [
+      0,
+      0,
+      1
+    ],
+    "x_direction": [
+      1,
+      0,
+      0
+    ],
+    "profile": {
+      "kind": "spatial_sweep",
+      "sections": [
+        {
+          "kind": "polygon",
+          "points_mm": [
+            [
+              -1,
+              -1
+            ],
+            [
+              1,
+              -1
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              -1,
+              1
+            ]
+          ]
+        }
+      ],
+      "segments": [
+        {
+          "kind": "line",
+          "length_mm": 6
+        },
+        {
+          "kind": "arc",
+          "radius_mm": 9,
+          "angle_deg": 90,
+          "bend_plane_deg": 0
+        },
+        {
+          "kind": "line",
+          "length_mm": 4
+        },
+        {
+          "kind": "arc",
+          "radius_mm": 7,
+          "angle_deg": 90,
+          "bend_plane_deg": 90
+        },
+        {
+          "kind": "line",
+          "length_mm": 6
+        }
+      ],
+      "split_features": true
+    },
+    "chord_mm": 0.01
+  }
+}

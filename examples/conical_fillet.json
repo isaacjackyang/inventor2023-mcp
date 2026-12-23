@@ -1,0 +1,8 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"SleeveProfile","plane":"XY","entities":[
+      {"kind":"polygon","points":[[0,5],[20,5],[20,15],[16,18],[0,18]]}
+    ]}},
+    {"op":"revolve","input":{"name":"TaperedSleeve","sketch":"SleeveProfile","axis":"X","direction":"positive","angle_deg":360,"operation":"new_body"}}
+  ]
+}

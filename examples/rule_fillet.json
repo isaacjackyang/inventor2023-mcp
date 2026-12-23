@@ -1,0 +1,85 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "name": "Outline",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "rectangle",
+            "a": [
+              0,
+              0
+            ],
+            "b": [
+              64,
+              40
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {
+        "name": "Blank",
+        "sketch": "Outline",
+        "operation": "join",
+        "direction": "positive",
+        "distance_mm": 10
+      }
+    },
+    {
+      "op": "rule_fillet",
+      "input": {
+        "rule": {
+          "name": "Outside",
+          "body": 1,
+          "groups": [
+            {
+              "radius_mm": 2,
+              "include": [
+                {
+                  "side": "convex",
+                  "curve": "line",
+                  "parallel": [
+                    0,
+                    0,
+                    1
+                  ],
+                  "adjacent": [
+                    {
+                      "surface": "plane"
+                    },
+                    {
+                      "surface": "plane"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "exclude": [
+            {
+              "side": "either",
+              "anchor_box_mm": [
+                [
+                  -1,
+                  -1,
+                  -1
+                ],
+                [
+                  1,
+                  1,
+                  30
+                ]
+              ]
+            }
+          ],
+          "expected_edges": 3
+        }
+      }
+    }
+  ]
+}

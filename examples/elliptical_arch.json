@@ -1,0 +1,41 @@
+{
+  "steps": [
+    {
+      "op": "constrained_sketch",
+      "input": {
+        "name": "ArchProfile",
+        "plane": "XY",
+        "parameter_prefix": "ArchDim",
+        "auto_complete": true,
+        "network": {
+          "points_mm": [[0,0], [-20,0], [20,0], [20,-12], [-20,-12]],
+          "lines": [[3,4], [4,5], [5,2]],
+          "ellipses": [
+            {
+              "center": 1,
+              "major_radius_mm": 20,
+              "minor_radius_mm": 10,
+              "arc": {"start": 2, "end": 3, "counterclockwise": false}
+            }
+          ],
+          "constraints": [
+            {"kind":"ground","point":1},
+            {"kind":"ellipse_horizontal","ellipse":1,"major":true},
+            {"kind":"ellipse_radius","ellipse":1,"major":true},
+            {"kind":"ellipse_radius","ellipse":1,"major":false},
+            {"kind":"horizontal_align","points":[1,2]},
+            {"kind":"horizontal_align","points":[1,3]},
+            {"kind":"tangent_ellipse","line":1,"ellipse":1},
+            {"kind":"tangent_ellipse","line":3,"ellipse":1},
+            {"kind":"horizontal","line":2},
+            {"kind":"distance","points":[3,4]}
+          ]
+        }
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {"name":"ArchSolid","sketch":"ArchProfile","operation":"new_body","direction":"positive","distance_mm":6}
+    }
+  ]
+}

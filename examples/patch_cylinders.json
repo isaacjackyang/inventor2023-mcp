@@ -1,0 +1,10 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"UpperProfile","plane":"XY","entities":[{"kind":"circle","center":[0,0],"diameter_mm":40}]}},
+    {"op":"extrude","input":{"name":"UpperWall","sketch":"UpperProfile","operation":"surface","direction":"positive","distance_mm":8}},
+    {"op":"sketch","input":{"name":"LowerProfile","plane":"XY","entities":[{"kind":"circle","center":[0,0],"diameter_mm":40}]}},
+    {"op":"extrude","input":{"name":"LowerWall","sketch":"LowerProfile","operation":"surface","direction":"negative","distance_mm":6}},
+    {"op":"sketch","input":{"name":"BoreProfile","plane":"XY","entities":[{"kind":"circle","center":[0,0],"diameter_mm":16}]}},
+    {"op":"extrude","input":{"name":"BoreWall","sketch":"BoreProfile","operation":"surface","direction":"positive","distance_mm":8}}
+  ]
+}

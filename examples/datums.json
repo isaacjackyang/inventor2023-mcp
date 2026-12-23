@@ -1,0 +1,93 @@
+{
+  "steps": [
+    {
+      "op": "work_geometry",
+      "input": {
+        "kind": "point",
+        "name": "Datum1",
+        "at_mm": [
+          0,
+          0,
+          5
+        ]
+      }
+    },
+    {
+      "op": "work_geometry",
+      "input": {
+        "kind": "point",
+        "name": "Datum2",
+        "at_mm": [
+          10,
+          0,
+          5
+        ]
+      }
+    },
+    {
+      "op": "work_geometry",
+      "input": {
+        "kind": "point",
+        "name": "Datum3",
+        "at_mm": [
+          0,
+          10,
+          5
+        ]
+      }
+    },
+    {
+      "op": "work_geometry",
+      "input": {
+        "kind": "derived",
+        "name": "BasePlane",
+        "method": "three_point_plane",
+        "refs": [
+          {
+            "kind": "point",
+            "name": "Datum1"
+          },
+          {
+            "kind": "point",
+            "name": "Datum2"
+          },
+          {
+            "kind": "point",
+            "name": "Datum3"
+          }
+        ]
+      }
+    },
+    {
+      "op": "sketch",
+      "input": {
+        "plane": "BasePlane",
+        "name": "Hex",
+        "entities": [
+          {
+            "kind": "regular_polygon",
+            "center": [
+              0,
+              0
+            ],
+            "vertex": [
+              10,
+              0
+            ],
+            "sides": 6
+          }
+        ]
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {
+        "name": "HexPrism",
+        "sketch": "Hex",
+        "distance_mm": 8,
+        "direction": "positive",
+        "operation": "new_body"
+      }
+    }
+  ]
+}

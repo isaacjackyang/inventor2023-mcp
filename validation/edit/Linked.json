@@ -1,0 +1,60 @@
+{
+  "source": {
+    "kind": "snapshot",
+    "state": {
+      "target": {
+        "name": "Locator",
+        "kind": "hole"
+      },
+      "participants": [
+        "Stock:1"
+      ],
+      "definition": {
+        "kind": "hole",
+        "sketch": "Sketch 5",
+        "centers": [
+          {
+            "position_mm": [
+              -3,
+              4
+            ],
+            "mobility": "linked",
+            "anchor_mm": [
+              -10,
+              -10
+            ],
+            "driver_indices": [
+              1,
+              1
+            ]
+          },
+          {
+            "position_mm": [
+              8,
+              0
+            ],
+            "mobility": "linked",
+            "driver_indices": [
+              1,
+              1
+            ],
+            "anchor_mm": [
+              -10,
+              -10
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "change": {
+    "kind": "linked_hole",
+    "driver": {
+      "index": 1,
+      "position_mm": [
+        -5,
+        2
+      ]
+    }
+  }
+}

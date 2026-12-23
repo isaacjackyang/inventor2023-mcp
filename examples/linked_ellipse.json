@@ -1,0 +1,36 @@
+{
+  "steps": [
+    {
+      "op":"constrained_sketch",
+      "input":{
+        "name":"OvalBand","plane":"XY","parameter_prefix":"Band",
+        "network":{
+          "points_mm":[[0,0],[12,8],[-12,8],[-12,-8],[12,-8]],
+          "lines":[[3,4],[5,2]],
+          "ellipses":[
+            {"center":1,"major_radius_mm":20,"minor_radius_mm":10,"construction":true},
+            {"center":1,"major_radius_mm":20,"minor_radius_mm":10,"arc":{"start":2,"end":3}},
+            {"center":1,"major_radius_mm":20,"minor_radius_mm":10,"arc":{"start":5,"end":4,"counterclockwise":false}}
+          ],
+          "constraints":[
+            {"kind":"ground","point":1},
+            {"kind":"ellipse_horizontal","ellipse":1,"major":true},
+            {"kind":"ellipse_radius","ellipse":1,"major":true},
+            {"kind":"ellipse_radius","ellipse":1,"major":false},
+            {"kind":"ellipse_axes","ellipses":[1,2],"major":[true,true],"perpendicular":false},
+            {"kind":"linked_ellipse_radius","source":1,"ellipse":2,"major":true},
+            {"kind":"linked_ellipse_radius","source":1,"ellipse":2,"major":false},
+            {"kind":"ellipse_axes","ellipses":[3,1],"major":[true,true],"perpendicular":false},
+            {"kind":"linked_ellipse_radius","source":1,"ellipse":3,"major":true},
+            {"kind":"linked_ellipse_radius","source":1,"ellipse":3,"major":false},
+            {"kind":"vertical","line":1},
+            {"kind":"vertical","line":2},
+            {"kind":"horizontal_align","points":[2,3]},
+            {"kind":"distance_x","points":[1,2]}
+          ]
+        }
+      }
+    },
+    {"op":"extrude","input":{"name":"BandPlate","sketch":"OvalBand","operation":"new_body","direction":"positive","distance_mm":6}}
+  ]
+}

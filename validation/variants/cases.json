@@ -1,0 +1,588 @@
+{
+  "Exact": {
+    "name": "ExactChannel",
+    "participants": [
+      "Stock:1"
+    ],
+    "origin_mm": [
+      80,
+      15,
+      4
+    ],
+    "direction": [
+      0,
+      0,
+      1
+    ],
+    "x_direction": [
+      1,
+      0,
+      0
+    ],
+    "profile": {
+      "kind": "spatial_sweep",
+      "sections": [
+        {
+          "kind": "polygon",
+          "points_mm": [
+            [
+              -0.4,
+              -0.8
+            ],
+            [
+              1,
+              -0.8
+            ],
+            [
+              1,
+              0.5
+            ],
+            [
+              -0.4,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "segments": [
+        {
+          "kind": "bezier_3d",
+          "control_mm": [
+            [
+              0,
+              0,
+              2
+            ],
+            [
+              1,
+              0,
+              4
+            ],
+            [
+              3,
+              1,
+              6
+            ]
+          ]
+        },
+        {
+          "kind": "bezier_3d",
+          "control_mm": [
+            [
+              5,
+              2,
+              8
+            ],
+            [
+              8,
+              4,
+              10
+            ],
+            [
+              12,
+              8,
+              12
+            ]
+          ]
+        }
+      ]
+    },
+    "chord_mm": 0.01
+  },
+  "Scaled": {
+    "name": "ScaledChannel",
+    "participants": [
+      "Stock:1"
+    ],
+    "origin_mm": [
+      80,
+      15,
+      4
+    ],
+    "direction": [
+      0,
+      0,
+      1
+    ],
+    "x_direction": [
+      1,
+      0,
+      0
+    ],
+    "profile": {
+      "kind": "spatial_sweep",
+      "sections": [
+        {
+          "kind": "polygon",
+          "points_mm": [
+            [
+              -0.4,
+              -0.8
+            ],
+            [
+              1,
+              -0.8
+            ],
+            [
+              1,
+              0.5
+            ],
+            [
+              -0.4,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "segments": [
+        {
+          "kind": "bezier_3d",
+          "control_mm": [
+            [
+              0,
+              0,
+              2
+            ],
+            [
+              1,
+              0,
+              4
+            ],
+            [
+              3,
+              1,
+              6
+            ]
+          ]
+        },
+        {
+          "kind": "bezier_3d",
+          "control_mm": [
+            [
+              5,
+              2,
+              8
+            ],
+            [
+              8,
+              4,
+              10
+            ],
+            [
+              12,
+              8,
+              12
+            ]
+          ]
+        }
+      ],
+      "guide": {
+        "offset_mm": [
+          1,
+          0
+        ],
+        "scaling": "xy",
+        "rail": [
+          {
+            "spatial": true,
+            "control_mm": [
+              [
+                1,
+                0,
+                2
+              ],
+              [
+                2,
+                0,
+                4
+              ],
+              [
+                4,
+                0.875,
+                6
+              ]
+            ]
+          },
+          {
+            "spatial": true,
+            "control_mm": [
+              [
+                6,
+                1.75,
+                8
+              ],
+              [
+                9,
+                3.5,
+                10
+              ],
+              [
+                13,
+                7,
+                12
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "chord_mm": 0.01
+  },
+  "Twist": {
+    "name": "TwistChannel",
+    "participants": [
+      "Stock:1"
+    ],
+    "origin_mm": [
+      80,
+      15,
+      4
+    ],
+    "direction": [
+      0,
+      0,
+      1
+    ],
+    "x_direction": [
+      1,
+      0,
+      0
+    ],
+    "profile": {
+      "kind": "spatial_sweep",
+      "sections": [
+        {
+          "kind": "polygon",
+          "points_mm": [
+            [
+              -0.4,
+              -0.8
+            ],
+            [
+              1,
+              -0.8
+            ],
+            [
+              1,
+              0.5
+            ],
+            [
+              -0.4,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "segments": [
+        {
+          "kind": "bezier_3d",
+          "control_mm": [
+            [
+              0,
+              0,
+              2
+            ],
+            [
+              1,
+              0,
+              4
+            ],
+            [
+              3,
+              1,
+              6
+            ]
+          ]
+        },
+        {
+          "kind": "bezier_3d",
+          "control_mm": [
+            [
+              5,
+              2,
+              8
+            ],
+            [
+              8,
+              4,
+              10
+            ],
+            [
+              12,
+              8,
+              12
+            ]
+          ]
+        }
+      ],
+      "guide": {
+        "offset_mm": [
+          1,
+          0
+        ],
+        "scaling": "none",
+        "rail": [
+          {
+            "spatial": true,
+            "control_mm": [
+              [
+                1,
+                0,
+                2
+              ],
+              [
+                2,
+                0,
+                4
+              ],
+              [
+                4,
+                0.875,
+                6
+              ]
+            ]
+          },
+          {
+            "spatial": true,
+            "control_mm": [
+              [
+                6,
+                1.75,
+                8
+              ],
+              [
+                9,
+                3.5,
+                10
+              ],
+              [
+                13,
+                7,
+                12
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    "chord_mm": 0.01
+  },
+  "Bends": {
+    "name": "BendsChannel",
+    "participants": [
+      "Stock:1"
+    ],
+    "origin_mm": [
+      15,
+      15,
+      4
+    ],
+    "direction": [
+      0,
+      0,
+      1
+    ],
+    "x_direction": [
+      1,
+      0,
+      0
+    ],
+    "profile": {
+      "kind": "spatial_sweep",
+      "sections": [
+        {
+          "kind": "polygon",
+          "points_mm": [
+            [
+              -1,
+              -1
+            ],
+            [
+              1,
+              -1
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              -1,
+              1
+            ]
+          ]
+        }
+      ],
+      "segments": [
+        {
+          "kind": "line",
+          "length_mm": 6
+        },
+        {
+          "kind": "arc",
+          "radius_mm": 9,
+          "angle_deg": 90,
+          "bend_plane_deg": 0
+        },
+        {
+          "kind": "line",
+          "length_mm": 4
+        },
+        {
+          "kind": "arc",
+          "radius_mm": 7,
+          "angle_deg": 90,
+          "bend_plane_deg": 90
+        },
+        {
+          "kind": "line",
+          "length_mm": 6
+        }
+      ]
+    },
+    "chord_mm": 0.01
+  },
+  "Hollow": {
+    "name": "HollowChannel",
+    "participants": [
+      "Stock:1"
+    ],
+    "origin_mm": [
+      120,
+      20,
+      13
+    ],
+    "direction": [
+      1,
+      0,
+      0
+    ],
+    "x_direction": [
+      0,
+      1,
+      0
+    ],
+    "chord_mm": 0.012,
+    "profile": {
+      "kind": "spatial_sweep",
+      "sections": [
+        {
+          "kind": "circle",
+          "diameter_mm": 3,
+          "center_mm": [
+            0,
+            0
+          ]
+        },
+        {
+          "kind": "circle",
+          "diameter_mm": 1.6,
+          "center_mm": [
+            0,
+            0
+          ]
+        }
+      ],
+      "segments": [
+        {
+          "kind": "bezier",
+          "control_mm": [
+            [
+              6,
+              0
+            ],
+            [
+              10,
+              6
+            ],
+            [
+              16,
+              6
+            ]
+          ],
+          "bend_plane_deg": 0
+        },
+        {
+          "kind": "bezier",
+          "control_mm": [
+            [
+              6,
+              0
+            ],
+            [
+              10,
+              -5
+            ],
+            [
+              16,
+              -5
+            ]
+          ],
+          "bend_plane_deg": 90
+        }
+      ]
+    }
+  },
+  "Pair": {
+    "name": "PairChannel",
+    "participants": [
+      "Stock:1",
+      "Stock:2"
+    ],
+    "origin_mm": [
+      158,
+      35,
+      18
+    ],
+    "direction": [
+      1,
+      0,
+      0
+    ],
+    "x_direction": [
+      0,
+      1,
+      0
+    ],
+    "profile": {
+      "kind": "spatial_sweep",
+      "sections": [
+        {
+          "kind": "polygon",
+          "points_mm": [
+            [
+              -1,
+              -1
+            ],
+            [
+              1,
+              -1
+            ],
+            [
+              1,
+              1
+            ],
+            [
+              -1,
+              1
+            ]
+          ]
+        }
+      ],
+      "segments": [
+        {
+          "kind": "line",
+          "length_mm": 4
+        },
+        {
+          "kind": "line",
+          "length_mm": 42
+        },
+        {
+          "kind": "line",
+          "length_mm": 6
+        }
+      ]
+    },
+    "chord_mm": 0.01
+  }
+}

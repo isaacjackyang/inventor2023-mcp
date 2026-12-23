@@ -1,0 +1,8 @@
+{
+  "steps":[
+    {"op":"sketch","input":{"name":"LeftProfile","plane":"XY","entities":[{"kind":"line","start":[0,0],"end":[20,0]}]}},
+    {"op":"extrude","input":{"name":"LeftSheet","sketch":"LeftProfile","operation":"surface","direction":"positive","distance_mm":12}},
+    {"op":"sketch","input":{"name":"RightProfile","plane":"XY","entities":[{"kind":"line","start":[26,0],"end":[46,0]}]}},
+    {"op":"extrude","input":{"name":"RightSheet","sketch":"RightProfile","operation":"surface","direction":"positive","distance_mm":12}}
+  ]
+}

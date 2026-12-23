@@ -1,0 +1,62 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "name": "TubeWall",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "circle",
+            "diameter_mm": 14,
+            "center": [
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "circle",
+            "diameter_mm": 10,
+            "center": [
+              0,
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "path_3d",
+      "input": {
+        "name": "Bend",
+        "curve": "arc",
+        "points_mm": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            11.7157287525,
+            0,
+            28.2842712475
+          ],
+          [
+            40,
+            0,
+            40
+          ]
+        ]
+      }
+    },
+    {
+      "op": "sweep",
+      "input": {
+        "name": "Elbow",
+        "sketch": "TubeWall",
+        "path": "Bend",
+        "operation": "join"
+      }
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {"op":"work_geometry","input":{"kind":"axis","name":"HingeAxis","origin_mm":[5,0,0],"direction":[2,0,0]}},
+    {"op":"work_geometry","input":{"kind":"point","name":"BeforeTilt","at_mm":[8,12,0]}},
+    {"op":"work_geometry","input":{"kind":"point","name":"AfterTilt","at_mm":[8,12,5]}},
+    {"op":"work_geometry","input":{"kind":"derived","name":"TiltPlane","method":"plane_through_axis_point","refs":[
+      {"kind":"axis","name":"HingeAxis"},{"kind":"point","name":"BeforeTilt"}
+    ]}},
+    {"op":"sketch","input":{"name":"TiltSection","plane":"TiltPlane","entities":[{"kind":"circle","center":[0,0],"diameter_mm":12}]}},
+    {"op":"extrude","input":{"name":"TiltSolid","sketch":"TiltSection","operation":"new_body","direction":"positive","distance_mm":8}},
+    {"op":"work_geometry","input":{"kind":"derived","name":"TiltPlane","method":"plane_through_axis_point","redefine":true,"refs":[
+      {"kind":"axis","name":"HingeAxis"},{"kind":"point","name":"AfterTilt"}
+    ]}}
+  ]
+}

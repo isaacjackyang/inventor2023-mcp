@@ -1,0 +1,62 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "name": "ChannelProfile",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "polyline",
+            "points": [
+              [
+                0,
+                30
+              ],
+              [
+                0,
+                0
+              ],
+              [
+                80,
+                0
+              ],
+              [
+                80,
+                30
+              ]
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "sheet_feature",
+      "input": {
+        "name": "Channel",
+        "feature": {
+          "kind": "contour_flange",
+          "sketch": "ChannelProfile",
+          "curves": [
+            {
+              "kind": "line",
+              "index": 1
+            },
+            {
+              "kind": "line",
+              "index": 2
+            },
+            {
+              "kind": "line",
+              "index": 3
+            }
+          ],
+          "distance_mm": 120,
+          "direction": "positive",
+          "thickness_mm": 2,
+          "radius_mm": 3
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "steps": [
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "InclinedQuarter",
+        "parameter_prefix": "Bend",
+        "auto_complete": true,
+        "network": {
+          "points_mm": [[10, 26.4, 34.8], [25, 20, 30]],
+          "lines": [],
+          "ellipses": [{
+            "center_mm": [10, 20, 30], "normal": [0, -3, 4], "major_axis": [1, 0, 0],
+            "major_radius_mm": 15, "minor_radius_mm": 8,
+            "arc": {"start": 1, "end": 2, "counterclockwise": false},
+            "linked": true
+          }]
+        }
+      }
+    },
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "QuarterTail",
+        "parameter_prefix": "Tail",
+        "network": {
+          "points_mm": [[10, 26.4, 34.8], [25, 20, 30], [25, 12, 24]],
+          "lines": [[2, 3]],
+          "ellipses": [{
+            "center_mm": [10, 20, 30], "normal": [0, -3, 4], "major_axis": [1, 0, 0],
+            "major_radius_mm": 15, "minor_radius_mm": 8,
+            "arc": {"start": 1, "end": 2, "counterclockwise": false}
+          }],
+          "constraints": [
+            {"kind": "ground_ellipse", "ellipse": 1},
+            {"kind": "tangent_ellipse", "ellipse": 1, "line": 1},
+            {"kind": "length", "line": 1}
+          ]
+        }
+      }
+    }
+  ]
+}

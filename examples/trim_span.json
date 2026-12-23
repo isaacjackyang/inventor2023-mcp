@@ -1,0 +1,21 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"SemiDisk","plane":"XY","entities":[
+      {"kind":"circle","center":[20,15],"diameter_mm":20},
+      {"kind":"line","start":[10,15],"end":[30,15]}
+    ]}},
+    {"op":"sketch_constraint","input":{"sketch":"SemiDisk","relation":"horizontal","first":{"kind":"line","index":1}}},
+    {"op":"sketch_constraint","input":{"sketch":"SemiDisk","relation":"coincident","first":{"kind":"point","index":1},"second":{"kind":"line","index":1}}},
+    {"op":"sketch_constraint","input":{"sketch":"SemiDisk","relation":"diameter","first":{"kind":"circle","index":1},"text_mm":[36,26],"parameter":"DiscDiameter","expression":"20 mm"}},
+    {"op":"modify_sketch","input":{"sketch":"SemiDisk","edit":{
+      "action":"trim_span","entity":{"kind":"circle","index":1},
+      "boundaries":[{"kind":"line","index":1}],
+      "expected":{
+        "curve":{"kind":"circle","center":[20,15],"radius_mm":10},
+        "boundaries":[{"kind":"line","start":[10,15],"end":[30,15]}],
+        "pick_mm":[20,5]
+      }
+    }}},
+    {"op":"extrude","input":{"name":"HalfBlank","sketch":"SemiDisk","operation":"new_body","direction":"positive","distance_mm":8}}
+  ]
+}

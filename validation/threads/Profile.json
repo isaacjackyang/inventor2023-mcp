@@ -1,0 +1,10 @@
+{
+  "standard": "NPT",
+  "designation": "1/16",
+  "internal": false,
+  "stations_mm": [
+    0,
+    4.064,
+    10
+  ]
+}

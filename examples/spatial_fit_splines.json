@@ -1,0 +1,45 @@
+{
+  "steps": [
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "FitGuide",
+        "parameter_prefix": "GuideChord",
+        "network": {
+          "points_mm": [[0,0,0],[12,16,0],[32,18,10],[48,12,25],[48.02,12,25],[64,12,25]],
+          "lines": [[5,6]],
+          "fit_splines": [{"points":[1,2,3,4],"method":"smooth"}],
+          "constraints": [
+            {"kind":"ground","point":1},
+            {"kind":"distance","points":[1,2]}
+          ]
+        }
+      }
+    },
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "FitLoop",
+        "parameter_prefix": "LoopChord",
+        "auto_complete": true,
+        "network": {
+          "points_mm": [[11,17,21],[36,12,28],[46,31,26],[24,43,35]],
+          "lines": [],
+          "fit_splines": [{"points":[1,2,3,4],"closed":true}]
+        }
+      }
+    },
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "FitDatum",
+        "network": {
+          "points_mm": [[0,10,0],[10,14,6],[15,19,0],[20,11,9]],
+          "lines": [],
+          "fit_splines": [{"points":[1,2,3,4],"method":"acad","construction":true}],
+          "constraints": [{"kind":"ground_fit_spline","spline":1}]
+        }
+      }
+    }
+  ]
+}

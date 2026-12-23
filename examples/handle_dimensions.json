@@ -1,0 +1,115 @@
+{
+  "steps": [
+    {
+      "op": "constrained_sketch",
+      "input": {
+        "name": "ArchHandle",
+        "plane": "XY",
+        "parameter_prefix": "ArchSize",
+        "network": {
+          "points_mm": [
+            [
+              0,
+              0
+            ],
+            [
+              10,
+              6
+            ],
+            [
+              20,
+              8
+            ],
+            [
+              30,
+              6
+            ],
+            [
+              40,
+              0
+            ]
+          ],
+          "lines": [
+            [
+              1,
+              5
+            ]
+          ],
+          "fit_splines": [
+            {
+              "points": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "method": "sweet",
+              "handles": [
+                {
+                  "point": 3,
+                  "tangent": [
+                    0.984807753012208,
+                    0.17364817766693033
+                  ],
+                  "weight": 0.85
+                }
+              ]
+            }
+          ],
+          "constraints": [
+            {
+              "kind": "ground",
+              "point": 1
+            },
+            {
+              "kind": "ground",
+              "point": 2
+            },
+            {
+              "kind": "ground",
+              "point": 3
+            },
+            {
+              "kind": "ground",
+              "point": 4
+            },
+            {
+              "kind": "ground",
+              "point": 5
+            },
+            {
+              "kind": "fit_handle_angle",
+              "axes": [
+                {
+                  "kind": "line",
+                  "line": 1
+                },
+                {
+                  "kind": "handle",
+                  "spline": 1,
+                  "point": 3
+                }
+              ]
+            },
+            {
+              "kind": "fit_handle_length",
+              "spline": 1,
+              "point": 3
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {
+        "name": "ArchBlock",
+        "sketch": "ArchHandle",
+        "operation": "new_body",
+        "direction": "positive",
+        "distance_mm": 6
+      }
+    }
+  ]
+}

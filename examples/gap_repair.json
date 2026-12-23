@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"Outline","plane":"XY","entities":[
+      {"kind":"line","start":[0,0],"end":[39.98,0]},
+      {"kind":"line","start":[40,0],"end":[40,19.98]},
+      {"kind":"line","start":[40,20],"end":[0.02,20]},
+      {"kind":"line","start":[0,20],"end":[0,0.02]}
+    ]}},
+    {"op":"modify_sketch","input":{"sketch":"Outline","edit":{
+      "action":"close_gaps","max_gap_mm":0.05,"expected_pairs":4
+    }}},
+    {"op":"extrude","input":{"name":"RepairedPlate","sketch":"Outline",
+      "direction":"positive","distance_mm":3,"operation":"new_body"}}
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "steps": [
+    {
+      "op": "plastic",
+      "input": {
+        "name": "Vent",
+        "shape": {
+          "kind": "grill",
+          "panel": {
+            "width_mm": 80,
+            "height_mm": 50,
+            "thickness_mm": 2
+          },
+          "columns": 7,
+          "rows": 3,
+          "window_mm": [
+            7,
+            10
+          ],
+          "web_mm": [
+            2,
+            3
+          ]
+        }
+      }
+    }
+  ]
+}

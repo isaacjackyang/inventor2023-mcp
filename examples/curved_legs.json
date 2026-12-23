@@ -1,0 +1,11 @@
+{
+  "steps":[
+    {"op":"sketch","input":{"name":"ArcEnds","plane":"XY","entities":[
+      {"kind":"line","start":[0,0],"end":[20,0]},
+      {"kind":"arc","start":[20,0],"mid":[22,6],"end":[20,12]},
+      {"kind":"line","start":[20,12],"end":[0,12]},
+      {"kind":"arc","start":[0,12],"mid":[-2,6],"end":[0,0]}
+    ]}},
+    {"op":"extrude","input":{"name":"ArcEndPlate","sketch":"ArcEnds","operation":"new_body","direction":"positive","distance_mm":10}}
+  ]
+}

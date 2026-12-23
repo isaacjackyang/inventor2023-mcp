@@ -1,0 +1,68 @@
+{
+  "steps": [
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "CrossPlaneBend",
+        "parameter_prefix": "BendSource",
+        "network": {
+          "points_mm": [[0,-5,0], [10,0,0], [10,4,8]],
+          "lines": [],
+          "ellipses": [
+            {
+              "center_mm": [0,0,0], "major_axis": [1,0,0], "normal": [0,0,1],
+              "major_radius_mm": 10, "minor_radius_mm": 5, "arc": {"start": 1, "end": 2}
+            },
+            {
+              "center_mm": [10,0,8], "major_axis": [0,0,-1], "normal": [1,0,0],
+              "major_radius_mm": 8, "minor_radius_mm": 4, "arc": {"start": 2, "end": 3},
+              "linked": true
+            }
+          ],
+          "constraints": [{"kind": "tangent_ellipses", "ellipses": [1,2]}]
+        }
+      }
+    },
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "ClosedOval",
+        "network": {
+          "points_mm": [[10,0,0], [-10,0,0]],
+          "lines": [],
+          "ellipses": [
+            {
+              "center_mm": [0,0,0], "major_axis": [1,0,0], "normal": [0,0,1],
+              "major_radius_mm": 10, "minor_radius_mm": 5, "arc": {"start": 1, "end": 2}
+            },
+            {
+              "center_mm": [0,0,0], "major_axis": [1,0,0], "normal": [0,0,1],
+              "major_radius_mm": 10, "minor_radius_mm": 5, "arc": {"start": 2, "end": 1}
+            }
+          ]
+        }
+      }
+    },
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "SmoothRoute",
+        "network": {
+          "points_mm": [[-5,0,0], [0,0,0], [5,5,0], [5,9,8], [5,9,11], [3,8,15]],
+          "lines": [[1,2]],
+          "curves": [{"kind": "arc", "center_mm": [0,5,0], "normal": [0,0,1], "start": 2, "end": 3}],
+          "ellipses": [{
+            "center_mm": [5,5,8], "major_axis": [0,0,-1], "normal": [1,0,0],
+            "major_radius_mm": 8, "minor_radius_mm": 4, "arc": {"start": 3, "end": 4}
+          }],
+          "control_splines": [[4,5,6]],
+          "constraints": [
+            {"kind": "tangent", "line": 1, "curve": 1},
+            {"kind": "tangent_ellipse_arc", "ellipse": 1, "curve": 1},
+            {"kind": "tangent_ellipse_spline", "ellipse": 1, "spline": 1}
+          ]
+        }
+      }
+    }
+  ]
+}

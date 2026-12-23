@@ -1,0 +1,122 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "name": "Curves",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "nurbs",
+            "order": 3,
+            "poles_mm": [
+              [
+                10,
+                0
+              ],
+              [
+                10,
+                10
+              ],
+              [
+                0,
+                10
+              ]
+            ],
+            "knots": [
+              0,
+              0,
+              0,
+              1,
+              1,
+              1
+            ],
+            "weights": [
+              1,
+              0.7071067811865476,
+              1
+            ]
+          },
+          {
+            "kind": "ellipse",
+            "center": [
+              45,
+              0
+            ],
+            "major_radius_mm": 17,
+            "minor_radius_mm": 9,
+            "rotation_deg": 30
+          },
+          {
+            "kind": "arc",
+            "start": [
+              80,
+              0
+            ],
+            "mid": [
+              90,
+              -10
+            ],
+            "end": [
+              100,
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "modify_sketch",
+      "input": {
+        "sketch": "Curves",
+        "edit": {
+          "action": "slice_curve",
+          "entity": {
+            "kind": "fixed_spline",
+            "index": 1
+          },
+          "cuts": [
+            0.25,
+            0.75
+          ],
+          "keep": [
+            2
+          ]
+        }
+      }
+    },
+    {
+      "op": "modify_sketch",
+      "input": {
+        "sketch": "Curves",
+        "edit": {
+          "action": "slice_curve",
+          "entity": {
+            "kind": "ellipse",
+            "index": 1
+          },
+          "cuts": [
+            0.25,
+            0.75
+          ]
+        }
+      }
+    },
+    {
+      "op": "modify_sketch",
+      "input": {
+        "sketch": "Curves",
+        "edit": {
+          "action": "slice_curve",
+          "entity": {
+            "kind": "arc",
+            "index": 1
+          },
+          "cuts": [
+            0.5
+          ]
+        }
+      }
+    }
+  ]
+}

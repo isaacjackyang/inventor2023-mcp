@@ -1,0 +1,26 @@
+{
+  "steps":[
+    {"op":"constrained_path","input":{
+      "name":"ElbowGuide","parameter_prefix":"ElbowSize","auto_complete":true,
+      "network":{
+        "points_mm":[[20,10,10],[10,20,10],[-10,20,10]],
+        "lines":[[2,3]],
+        "curves":[{"kind":"arc","center_mm":[10,10,10],"normal":[0,0,1],"start":1,"end":2}],
+        "constraints":[
+          {"kind":"ground","point":1},
+          {"kind":"radius","curve":1},
+          {"kind":"curve_xy","curve":1},
+          {"kind":"tangent","line":1,"curve":1}
+        ]
+      }
+    }},
+    {"op":"constrained_path","input":{
+      "name":"RingGuide","parameter_prefix":"RingSize",
+      "network":{
+        "points_mm":[],"lines":[],
+        "curves":[{"kind":"circle","center_mm":[50,0,0],"normal":[0,1,0],"radius_mm":10}],
+        "constraints":[{"kind":"radius","curve":1},{"kind":"curve_xz","curve":1}]
+      }
+    }}
+  ]
+}

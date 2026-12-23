@@ -1,0 +1,20 @@
+{
+  "steps": [
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "RouteFrame",
+        "network": {
+          "points_mm": [[0,0,0], [30,0,0], [30,20,0], [30,20,10]],
+          "lines": [[1,2], [2,3], [3,4]],
+          "constraints": [
+            {"kind":"ground", "point":1},
+            {"kind":"along_x", "line":1}
+          ]
+        },
+        "auto_complete": true,
+        "parameter_prefix": "RouteSize"
+      }
+    }
+  ]
+}

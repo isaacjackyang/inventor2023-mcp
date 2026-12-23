@@ -1,0 +1,50 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "name": "BlankProfile",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "circle",
+            "center": [
+              0,
+              0
+            ],
+            "diameter_mm": 10
+          }
+        ]
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {
+        "name": "Blank",
+        "sketch": "BlankProfile",
+        "direction": "positive",
+        "distance_mm": 14,
+        "operation": "new_body"
+      }
+    },
+    {
+      "op": "thread_cut",
+      "input": {
+        "name": "HelicalGroove",
+        "internal": false,
+        "major_mm": 10,
+        "minor_mm": 8,
+        "pitch_mm": 2,
+        "turns": 4,
+        "start_z_mm": 2,
+        "clockwise": true,
+        "mouth_mm": 1.5,
+        "root_mm": 0.3,
+        "relief": {
+          "width_mm": 2,
+          "extra_depth_mm": 0.5
+        }
+      }
+    }
+  ]
+}

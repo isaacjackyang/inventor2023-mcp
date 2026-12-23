@@ -1,0 +1,31 @@
+{
+  "source": {
+    "kind": "snapshot",
+    "state": {
+      "target": {
+        "name": "TwoSides",
+        "kind": "revolve"
+      },
+      "participants": [
+        "Stock:1"
+      ],
+      "definition": {
+        "kind": "revolve",
+        "extent": {
+          "direction": "positive",
+          "angle_deg": 115,
+          "opposite_deg": 90
+        },
+        "independent": true
+      }
+    }
+  },
+  "change": {
+    "kind": "revolve",
+    "extent": {
+      "direction": "positive",
+      "angle_deg": 60,
+      "opposite_deg": 190
+    }
+  }
+}

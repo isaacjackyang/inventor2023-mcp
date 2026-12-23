@@ -1,0 +1,77 @@
+{
+  "source": {
+    "kind": "snapshot",
+    "state": {
+      "target": {
+        "name": "Locator",
+        "kind": "hole"
+      },
+      "participants": [
+        "Stock:1"
+      ],
+      "definition": {
+        "kind": "hole",
+        "sketch": "Sketch 5",
+        "centers": [
+          {
+            "position_mm": [
+              -3,
+              4
+            ],
+            "mobility": "linked",
+            "anchor_mm": [
+              -10,
+              -10
+            ],
+            "xy_parameters": [
+              {
+                "name": "d10",
+                "expression": null
+              },
+              {
+                "name": "d11",
+                "expression": null
+              }
+            ]
+          },
+          {
+            "position_mm": [
+              7.652475842498529,
+              -0.17376207875073568
+            ],
+            "mobility": "linked",
+            "anchor_mm": [
+              -10,
+              -10
+            ],
+            "xy_parameters": [
+              {
+                "name": "d12",
+                "expression": "sqrt(d10 * d10 + d11 * d11) + 2 mm"
+              },
+              {
+                "name": "d13",
+                "expression": "d12 * d10 / d11 + 1 mm"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "change": {
+    "kind": "hole_dimensions",
+    "writes": [
+      {
+        "index": 1,
+        "axis": "y",
+        "distance_mm": 15
+      },
+      {
+        "index": 1,
+        "axis": "x",
+        "distance_mm": 9
+      }
+    ]
+  }
+}

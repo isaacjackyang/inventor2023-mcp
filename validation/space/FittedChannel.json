@@ -1,0 +1,94 @@
+{
+  "cut": {
+    "name": "FittedChannel",
+    "participants": [
+      "Stock:1"
+    ],
+    "origin_mm": [
+      80,
+      15,
+      4
+    ],
+    "direction": [
+      0,
+      0,
+      1
+    ],
+    "x_direction": [
+      1,
+      0,
+      0
+    ],
+    "profile": {
+      "kind": "spatial_sweep",
+      "sections": [
+        {
+          "kind": "polygon",
+          "points_mm": [
+            [
+              -0.4,
+              -0.8
+            ],
+            [
+              1,
+              -0.8
+            ],
+            [
+              1,
+              0.5
+            ],
+            [
+              -0.4,
+              0.5
+            ]
+          ]
+        }
+      ],
+      "segments": [
+        {
+          "kind": "bezier_3d",
+          "control_mm": [
+            [
+              0,
+              0,
+              2
+            ],
+            [
+              1,
+              0,
+              4
+            ],
+            [
+              3,
+              1,
+              6
+            ]
+          ]
+        },
+        {
+          "kind": "bezier_3d",
+          "control_mm": [
+            [
+              5,
+              2,
+              8
+            ],
+            [
+              8,
+              4,
+              10
+            ],
+            [
+              12,
+              8,
+              12
+            ]
+          ]
+        }
+      ],
+      "biarc_tolerance_mm": 0.05,
+      "split_features": true
+    },
+    "chord_mm": 0.01
+  }
+}

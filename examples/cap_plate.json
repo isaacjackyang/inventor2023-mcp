@@ -1,0 +1,10 @@
+{
+  "steps":[
+    {"op":"sketch","input":{"name":"Perforated","plane":"XY","entities":[
+      {"kind":"rectangle","a":[0,0],"b":[80,40]},
+      {"kind":"circle","center":[20,20],"diameter_mm":10},
+      {"kind":"rectangle","a":[45,14],"b":[65,26]}
+    ]}},
+    {"op":"extrude","input":{"name":"Plate","sketch":"Perforated","operation":"new_body","direction":"positive","distance_mm":5}}
+  ]
+}

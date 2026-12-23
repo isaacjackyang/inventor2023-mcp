@@ -1,0 +1,9 @@
+{
+  "steps":[
+    {"op":"sketch","input":{"name":"Outline","plane":"XY","entities":[{"kind":"rectangle","a":[-60,-20],"b":[60,20]}]}},
+    {"op":"extrude","input":{"name":"Blank","sketch":"Outline","distance_mm":4,"operation":"join","direction":"positive"}},
+    {"op":"work_geometry","input":{"name":"Top","kind":"offset_plane","plane":"XY","offset_mm":4}},
+    {"op":"sketch","input":{"name":"FoldAxis","plane":"Top","entities":[{"kind":"line","start":[0,-20],"end":[0,20]}]}},
+    {"op":"bend_part","input":{"name":"StripBend","body":1,"sketch":"FoldAxis","line":1,"shape":{"kind":"radius_angle","radius_mm":15,"angle_deg":45},"side":"positive","normal":true,"minimum":true}}
+  ]
+}

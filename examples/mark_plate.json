@@ -1,0 +1,9 @@
+{
+  "steps":[
+    {"op":"sketch","input":{"name":"Outline","plane":"XY","entities":[{"kind":"rectangle","a":[-60,-20],"b":[60,20]}]}},
+    {"op":"extrude","input":{"name":"Blank","sketch":"Outline","distance_mm":4,"operation":"join","direction":"positive"}},
+    {"op":"work_geometry","input":{"name":"Top","kind":"offset_plane","plane":"XY","offset_mm":4}},
+    {"op":"sketch","input":{"name":"DatumMark","plane":"Top","entities":[{"kind":"circle","center":[-25,0],"diameter_mm":12},{"kind":"line","start":[12,0],"end":[38,0]}]}},
+    {"op":"mark","input":{"name":"Registration","groups":[{"sketch":"DatumMark","curves":[{"kind":"circle","index":1},{"kind":"line","index":1}]}]}}
+  ]
+}

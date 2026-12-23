@@ -1,0 +1,90 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "name": "Lower",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "rectangle",
+            "a": [
+              -40,
+              -30
+            ],
+            "b": [
+              40,
+              30
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "work_geometry",
+      "input": {
+        "kind": "offset_plane",
+        "plane": "XY",
+        "name": "Middle",
+        "offset_mm": 35
+      }
+    },
+    {
+      "op": "sketch",
+      "input": {
+        "name": "Mid",
+        "plane": "Middle",
+        "entities": [
+          {
+            "kind": "ellipse",
+            "center": [
+              0,
+              0
+            ],
+            "major_radius_mm": 35,
+            "minor_radius_mm": 26
+          }
+        ]
+      }
+    },
+    {
+      "op": "work_geometry",
+      "input": {
+        "kind": "offset_plane",
+        "plane": "XY",
+        "name": "Upper",
+        "offset_mm": 70
+      }
+    },
+    {
+      "op": "sketch",
+      "input": {
+        "name": "UpperRound",
+        "plane": "Upper",
+        "entities": [
+          {
+            "kind": "circle",
+            "diameter_mm": 44,
+            "center": [
+              0,
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "loft",
+      "input": {
+        "name": "Transition",
+        "sections": [
+          "Lower",
+          "Mid",
+          "UpperRound"
+        ],
+        "operation": "join",
+        "merge_tangent_faces": true
+      }
+    }
+  ]
+}

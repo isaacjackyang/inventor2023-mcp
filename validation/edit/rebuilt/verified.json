@@ -1,0 +1,88 @@
+{
+  "state": {
+    "definition": {
+      "guide": null,
+      "kind": "sweep",
+      "path": [
+        {
+          "from_mm": [
+            70.0,
+            40.0,
+            20.0
+          ],
+          "length_mm": 8.0,
+          "reference_hash": "1722d70836ba4d109139b658f71637374a25cec793ce1a4fe666c743b55a7753",
+          "source": {
+            "curve": "line",
+            "index": 1,
+            "occurrence": null,
+            "sketch": "Deeper"
+          },
+          "to_mm": [
+            70.0,
+            40.0,
+            12.0
+          ]
+        },
+        {
+          "from_mm": [
+            70.0,
+            40.0,
+            12.0
+          ],
+          "length_mm": 7.853981633974482,
+          "reference_hash": "cbf2ef56ffed1af9bfef1632f3e40b19af9c7da61e90503234d420faab2aeb82",
+          "source": {
+            "curve": "arc",
+            "index": 1,
+            "occurrence": null,
+            "sketch": "Deeper"
+          },
+          "to_mm": [
+            70.0,
+            45.0,
+            7.0
+          ]
+        },
+        {
+          "from_mm": [
+            70.0,
+            45.0,
+            7.0
+          ],
+          "length_mm": 7.000000000000002,
+          "reference_hash": "39169e18fb2a92cdbaa1837e6f425a99f3ecee3c2f5e89d4fa556967e72d878a",
+          "source": {
+            "curve": "line",
+            "index": 2,
+            "occurrence": null,
+            "sketch": "Deeper"
+          },
+          "to_mm": [
+            70.0,
+            52.0,
+            7.0
+          ]
+        }
+      ]
+    },
+    "participants": [
+      "Stock:1"
+    ],
+    "target": {
+      "kind": "sweep",
+      "name": "Channel"
+    }
+  },
+  "identities": {
+    "count": 3,
+    "feature": "0b00f9d2af46c7450bf35e133507d4d748510ea051b466e83a551a88fad15a3b",
+    "orientation": 59649,
+    "participants": [
+      "9c31e551eb76bc0975c53a0c5bdf22d730af2310481da621a7270772d1ad43c5"
+    ],
+    "profile_sketch": "8ab6cf56d293b6155a1c2404b1c1ece25f8b67ff2ee257c88bc23a7cd778ea4f"
+  },
+  "previous_feature": "5ecd728f26e64d592e94f86fc0eef83e7887a939f8d9e448eb0f00605a02bf41",
+  "net_removed_mm3": 43.41592653587577
+}

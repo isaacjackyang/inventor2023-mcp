@@ -1,0 +1,46 @@
+{
+  "source": {
+    "kind": "snapshot",
+    "state": {
+      "target": {
+        "name": "Locator",
+        "kind": "hole"
+      },
+      "participants": [
+        "Stock:1"
+      ],
+      "definition": {
+        "kind": "hole",
+        "sketch": "Location",
+        "centers": [
+          {
+            "position_mm": [
+              0,
+              0
+            ],
+            "mobility": "grounded"
+          },
+          {
+            "position_mm": [
+              8,
+              0
+            ],
+            "mobility": "grounded"
+          }
+        ]
+      }
+    }
+  },
+  "change": {
+    "kind": "hole",
+    "moves": [
+      {
+        "index": 1,
+        "position_mm": [
+          -3,
+          4
+        ]
+      }
+    ]
+  }
+}

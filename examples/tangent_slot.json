@@ -1,0 +1,33 @@
+{
+  "steps": [
+    {
+      "op":"constrained_sketch",
+      "input":{
+        "name":"SlotSection",
+        "plane":"XY",
+        "parameter_prefix":"SlotDim",
+        "auto_complete":true,
+        "network":{
+          "points_mm":[[0,0],[40,0],[0,-5],[40,-5],[40,5],[0,5]],
+          "lines":[[3,4],[5,6]],
+          "arcs":[{"center":2,"start":4,"end":5},{"center":1,"start":6,"end":3}],
+          "constraints":[
+            {"kind":"ground","point":1},
+            {"kind":"horizontal","line":1},
+            {"kind":"tangent_arc","line":1,"arc":1},
+            {"kind":"tangent_arc","line":1,"arc":2},
+            {"kind":"tangent_arc","line":2,"arc":1},
+            {"kind":"tangent_arc","line":2,"arc":2},
+            {"kind":"equal_curve_radius","curves":[{"kind":"arc","index":1},{"kind":"arc","index":2}]},
+            {"kind":"distance","points":[3,4]},
+            {"kind":"arc_length","arc":1}
+          ]
+        }
+      }
+    },
+    {
+      "op":"extrude",
+      "input":{"name":"SlotBody","sketch":"SlotSection","operation":"new_body","direction":"positive","distance_mm":6}
+    }
+  ]
+}

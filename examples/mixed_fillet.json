@@ -1,0 +1,10 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"BoredDomeSection","plane":"XY","entities":[
+      {"kind":"line","start":[0,16],"end":[12,16]},
+      {"kind":"arc","start":[12,16],"mid":[5.6,19.2],"end":[0,20]},
+      {"kind":"line","start":[0,20],"end":[0,16]}
+    ]}},
+    {"op":"revolve","input":{"name":"BoredDome","sketch":"BoredDomeSection","axis":"X","direction":"positive","angle_deg":360,"operation":"new_body"}}
+  ]
+}

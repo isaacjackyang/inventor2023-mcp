@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {
+      "op":"sketch",
+      "input":{"name":"RingProfile","plane":"XY","entities":[{"kind":"rectangle","a":[0,10],"b":[8,20]}]}
+    },
+    {
+      "op":"revolve",
+      "input":{"name":"ArcSleeve","sketch":"RingProfile","axis":"X","direction":"positive","angle_deg":120,"operation":"new_body"}
+    }
+  ]
+}

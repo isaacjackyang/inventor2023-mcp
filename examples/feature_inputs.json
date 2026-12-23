@@ -1,0 +1,19 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"Outline","plane":"XY","entities":[{"kind":"rectangle","a":[-50,-50],"b":[50,50]}]}},
+    {"op":"extrude","input":{"name":"Base","sketch":"Outline","operation":"new_body","direction":"positive","distance_mm":8}},
+    {"op":"hole","input":{"name":"Pilot","plane":"XY","centers_mm":[[12,16]],"diameter_mm":4,"direction":"positive"}},
+    {"op":"rectangular_pattern","input":{"name":"RowHoles","features":["Pilot"],"first":{"axis":"X","count":3,"spacing_mm":10}}},
+    {"op":"mirror","input":{"name":"Opposite","features":["Pilot"],"plane":"XZ"}},
+    {"op":"circular_pattern","input":{"name":"Around","features":["Pilot"],"axis":"Z","angle_deg":360,"count":4}},
+    {"op":"sketch","input":{"name":"CollarSection","plane":"XY","entities":[{"kind":"rectangle","a":[70,10],"b":[78,20]}]}},
+    {"op":"revolve","input":{"name":"Collar","sketch":"CollarSection","axis":"X","direction":"positive","angle_deg":360,"operation":"new_body"}},
+    {"op":"work_geometry","input":{"name":"Raised","kind":"offset_plane","plane":"XY","offset_mm":20}},
+    {"op":"sketch","input":{"name":"Lower","plane":"XY","entities":[{"kind":"circle","center":[-80,0],"diameter_mm":18}]}},
+    {"op":"sketch","input":{"name":"Upper","plane":"Raised","entities":[{"kind":"circle","center":[-80,0],"diameter_mm":10}]}},
+    {"op":"loft","input":{"name":"Taper","sections":["Lower","Upper"],"operation":"new_body"}},
+    {"op":"sketch","input":{"name":"RodSection","plane":"XY","entities":[{"kind":"circle","center":[105,0],"diameter_mm":6}]}},
+    {"op":"path_3d","input":{"name":"RodPath","curve":"polyline","points_mm":[[105,0,0],[105,0,30],[115,0,45]]}},
+    {"op":"sweep","input":{"name":"Rod","sketch":"RodSection","path":"RodPath","operation":"new_body"}}
+  ]
+}

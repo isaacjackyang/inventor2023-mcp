@@ -1,0 +1,31 @@
+{
+  "steps": [
+    {
+      "op": "constrained_sketch",
+      "input": {
+        "name": "OvalSection",
+        "plane": "XY",
+        "parameter_prefix": "OvalDim",
+        "auto_complete": true,
+        "network": {
+          "points_mm": [[12, 8]],
+          "ellipses": [
+            {"center": 1, "major_radius_mm": 20, "minor_radius_mm": 12, "rotation_deg": 30},
+            {"center": 1, "major_radius_mm": 10, "minor_radius_mm": 6, "rotation_deg": 30}
+          ],
+          "constraints": [
+            {"kind": "ground", "point": 1},
+            {"kind": "ellipse_axes", "ellipses": [1, 2], "major": [true, true], "perpendicular": false},
+            {"kind": "ellipse_radius", "ellipse": 1, "major": true},
+            {"kind": "ellipse_radius", "ellipse": 1, "major": false},
+            {"kind": "ellipse_angle", "ellipse": 1}
+          ]
+        }
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {"name": "OvalRing", "sketch": "OvalSection", "operation": "new_body", "direction": "positive", "distance_mm": 6}
+    }
+  ]
+}

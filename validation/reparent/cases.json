@@ -1,0 +1,169 @@
+{
+  "Grow": {
+    "change": {
+      "layout": {
+        "kind": "along_curve",
+        "path": {
+          "start_mm": [
+            15,
+            15
+          ],
+          "segments": [
+            {
+              "kind": "line",
+              "end_mm": [
+                35,
+                15
+              ]
+            },
+            {
+              "kind": "arc",
+              "center_mm": [
+                35,
+                35
+              ],
+              "sweep_deg": 90
+            },
+            {
+              "kind": "cubic",
+              "control1_mm": [
+                55,
+                55
+              ],
+              "control2_mm": [
+                85,
+                34
+              ],
+              "end_mm": [
+                97,
+                45
+              ]
+            }
+          ],
+          "locations": {
+            "kind": "equal",
+            "count": 8
+          }
+        },
+        "direction": [
+          0,
+          0,
+          1
+        ],
+        "x_direction": [
+          1,
+          0,
+          0
+        ],
+        "point_sources": [
+          1,
+          0,
+          2,
+          3,
+          4,
+          0,
+          5,
+          6
+        ]
+      },
+      "suppress": [
+        2,
+        5
+      ]
+    },
+    "target": {
+      "pattern": "Route",
+      "kind": "sketch",
+      "seed": "RouteHole"
+    }
+  },
+  "Shrink": {
+    "change": {
+      "layout": {
+        "kind": "sketch_points",
+        "points_mm": [
+          [
+            15,
+            15,
+            0
+          ],
+          [
+            34,
+            15,
+            0
+          ],
+          [
+            51,
+            26,
+            0
+          ],
+          [
+            72,
+            36,
+            0
+          ],
+          [
+            94,
+            38,
+            0
+          ]
+        ],
+        "point_sources": [
+          1,
+          2,
+          4,
+          8,
+          6
+        ]
+      },
+      "suppress": [
+        4
+      ]
+    },
+    "target": {
+      "pattern": "Route",
+      "kind": "sketch",
+      "seed": "RouteHole"
+    }
+  },
+  "Route": {
+    "change": {
+      "rebind": {
+        "seed": "AltRoute"
+      }
+    },
+    "target": {
+      "pattern": "Route",
+      "kind": "sketch",
+      "seed": "RouteHole"
+    }
+  },
+  "Grid": {
+    "change": {
+      "rebind": {
+        "seed": "AltGrid"
+      },
+      "suppress": [
+        2,
+        5
+      ]
+    },
+    "target": {
+      "pattern": "Grid",
+      "kind": "rectangular",
+      "seed": "GridHole"
+    }
+  },
+  "Ring": {
+    "change": {
+      "rebind": {
+        "seed": "AltRing"
+      }
+    },
+    "target": {
+      "pattern": "Ring",
+      "kind": "circular",
+      "seed": "RingHole"
+    }
+  }
+}

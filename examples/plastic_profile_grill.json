@@ -1,0 +1,179 @@
+{
+  "steps": [
+    {
+      "op": "plastic",
+      "input": {
+        "name": "Vent",
+        "shape": {
+          "kind": "profile_grill",
+          "panel": {
+            "width_mm": 84,
+            "height_mm": 56,
+            "thickness_mm": 3
+          },
+          "corner_radius_mm": 10,
+          "openings": [
+            {
+              "kind": "circle",
+              "center_mm": [
+                8,
+                8
+              ],
+              "diameter_mm": 5
+            },
+            {
+              "kind": "circle",
+              "center_mm": [
+                8,
+                48
+              ],
+              "diameter_mm": 5
+            },
+            {
+              "kind": "circle",
+              "center_mm": [
+                76,
+                8
+              ],
+              "diameter_mm": 5
+            },
+            {
+              "kind": "circle",
+              "center_mm": [
+                76,
+                48
+              ],
+              "diameter_mm": 5
+            },
+            {
+              "kind": "polygon",
+              "points_mm": [
+                [
+                  11,
+                  16
+                ],
+                [
+                  16,
+                  16
+                ],
+                [
+                  28,
+                  40
+                ],
+                [
+                  23,
+                  40
+                ]
+              ]
+            },
+            {
+              "kind": "polygon",
+              "points_mm": [
+                [
+                  20,
+                  16
+                ],
+                [
+                  25,
+                  16
+                ],
+                [
+                  37,
+                  40
+                ],
+                [
+                  32,
+                  40
+                ]
+              ]
+            },
+            {
+              "kind": "polygon",
+              "points_mm": [
+                [
+                  29,
+                  16
+                ],
+                [
+                  34,
+                  16
+                ],
+                [
+                  46,
+                  40
+                ],
+                [
+                  41,
+                  40
+                ]
+              ]
+            },
+            {
+              "kind": "polygon",
+              "points_mm": [
+                [
+                  38,
+                  16
+                ],
+                [
+                  43,
+                  16
+                ],
+                [
+                  55,
+                  40
+                ],
+                [
+                  50,
+                  40
+                ]
+              ]
+            },
+            {
+              "kind": "polygon",
+              "points_mm": [
+                [
+                  47,
+                  16
+                ],
+                [
+                  52,
+                  16
+                ],
+                [
+                  64,
+                  40
+                ],
+                [
+                  59,
+                  40
+                ]
+              ]
+            },
+            {
+              "kind": "polygon",
+              "points_mm": [
+                [
+                  56,
+                  16
+                ],
+                [
+                  61,
+                  16
+                ],
+                [
+                  73,
+                  40
+                ],
+                [
+                  68,
+                  40
+                ]
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

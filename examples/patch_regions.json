@@ -1,0 +1,20 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"Border1","plane":"XY","entities":[{"kind":"line","start":[0,0],"end":[80,0]}]}},
+    {"op":"extrude","input":{"name":"Wall1","sketch":"Border1","operation":"surface","direction":"positive","distance_mm":8}},
+    {"op":"sketch","input":{"name":"Border2","plane":"XY","entities":[{"kind":"line","start":[80,0],"end":[80,60]}]}},
+    {"op":"extrude","input":{"name":"Wall2","sketch":"Border2","operation":"surface","direction":"positive","distance_mm":8}},
+    {"op":"sketch","input":{"name":"Border3","plane":"XY","entities":[{"kind":"line","start":[80,60],"end":[0,60]}]}},
+    {"op":"extrude","input":{"name":"Wall3","sketch":"Border3","operation":"surface","direction":"positive","distance_mm":8}},
+    {"op":"sketch","input":{"name":"Border4","plane":"XY","entities":[{"kind":"line","start":[0,60],"end":[0,0]}]}},
+    {"op":"extrude","input":{"name":"Wall4","sketch":"Border4","operation":"surface","direction":"positive","distance_mm":8}},
+    {"op":"sketch","input":{"name":"Border5","plane":"XY","entities":[{"kind":"rectangle","a":[10,10],"b":[70,50]}]}},
+    {"op":"extrude","input":{"name":"Wall5","sketch":"Border5","operation":"surface","direction":"positive","distance_mm":8}},
+    {"op":"sketch","input":{"name":"Border6","plane":"XY","entities":[{"kind":"rectangle","a":[25,15],"b":[55,45]}]}},
+    {"op":"extrude","input":{"name":"Wall6","sketch":"Border6","operation":"surface","direction":"positive","distance_mm":8}},
+    {"op":"sketch","input":{"name":"Border7","plane":"XY","entities":[{"kind":"rectangle","a":[35,25],"b":[45,35]}]}},
+    {"op":"extrude","input":{"name":"Wall7","sketch":"Border7","operation":"surface","direction":"positive","distance_mm":8}},
+    {"op":"sketch","input":{"name":"Border8","plane":"XY","entities":[{"kind":"rectangle","a":[90,10],"b":[110,30]}]}},
+    {"op":"extrude","input":{"name":"Wall8","sketch":"Border8","operation":"surface","direction":"positive","distance_mm":8}}
+  ]
+}

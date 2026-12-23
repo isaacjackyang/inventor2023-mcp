@@ -1,0 +1,31 @@
+{
+  "steps": [
+    {
+      "op": "spatial_curve",
+      "input": {
+        "name": "PitchCurve",
+        "curve": {
+          "kind": "helix",
+          "axis_start_mm": [
+            0,
+            0,
+            0
+          ],
+          "axis_end_mm": [
+            0,
+            0,
+            60
+          ],
+          "start_mm": [
+            10,
+            0,
+            0
+          ],
+          "turns": 6,
+          "pitch_mm": 8,
+          "clockwise": true
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "steps":[
+    {"op":"constrained_sketch","input":{
+      "name":"ArchHandle","plane":"XY","parameter_prefix":"ArchSize",
+      "network":{
+        "points_mm":[[0,0],[10,6],[20,8],[30,6],[40,0]],
+        "lines":[[5,1]],
+        "fit_splines":[{"points":[1,2,3,4,5],"method":"sweet",
+          "handles":[{"point":3,"tangent":[2,0],"weight":0.85}]}],
+        "constraints":[{"kind":"horizontal","line":1},
+          {"kind":"fit_handle_relation","axes":[{"kind":"handle","spline":1,"point":3},{"kind":"line","line":1}]}]
+      }
+    }},
+    {"op":"constrained_path","input":{
+      "name":"HandleJunction",
+      "network":{
+        "points_mm":[[0,0,5],[10,6,9],[20,8,12],[30,9,15],[40,11,16]],
+        "lines":[],
+        "fit_splines":[
+          {"points":[1,2,3],"method":"smooth","handles":[{"point":3,"tangent":[5,1,2]}]},
+          {"points":[3,4,5],"method":"sweet","handles":[{"point":1,"tangent":[5,1,2],"weight":0.9}]}
+        ],
+        "constraints":[{"kind":"ground_fit_spline","spline":1},
+          {"kind":"fit_handle_relation","axes":[{"kind":"handle","spline":1,"point":3},{"kind":"handle","spline":2,"point":1}]}]
+      }
+    }},
+    {"op":"constrained_path","input":{
+      "name":"HandleDatum","parameter_prefix":"DatumSize",
+      "network":{
+        "points_mm":[[2,2,4],[11,7,8],[21,9,11],[30,7,14]],"lines":[],
+        "fit_splines":[{"points":[1,2,3,4],"method":"sweet","handles":[{"point":2,"tangent":[4,2,1]}]}]
+      }
+    }},
+    {"op":"extrude","input":{"name":"ArchBlock","sketch":"ArchHandle","operation":"new_body","direction":"positive","distance_mm":6}}
+  ]
+}

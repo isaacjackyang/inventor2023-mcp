@@ -1,0 +1,10 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"DomeProfile","plane":"XY","entities":[
+      {"kind":"line","start":[0,0],"end":[20,0]},
+      {"kind":"arc","start":[20,0],"mid":[12,16],"end":[0,20]},
+      {"kind":"line","start":[0,20],"end":[0,0]}
+    ]}},
+    {"op":"revolve","input":{"name":"Dome","sketch":"DomeProfile","axis":"X","direction":"positive","angle_deg":360,"operation":"new_body"}}
+  ]
+}

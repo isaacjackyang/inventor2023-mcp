@@ -1,0 +1,178 @@
+{
+  "Paired": {
+    "kind": "sweep_spline",
+    "path": [
+      {
+        "segment": 1,
+        "edits": [
+          {
+            "kind": "set_pole",
+            "index": 2,
+            "point_mm": [
+              72,
+              33,
+              13
+            ]
+          },
+          {
+            "kind": "set_pole",
+            "index": 3,
+            "point_mm": [
+              72,
+              37,
+              15
+            ]
+          }
+        ]
+      }
+    ],
+    "guide": [
+      {
+        "segment": 1,
+        "edits": [
+          {
+            "kind": "set_pole",
+            "index": 2,
+            "point_mm": [
+              72,
+              34,
+              13
+            ]
+          },
+          {
+            "kind": "set_pole",
+            "index": 3,
+            "point_mm": [
+              72,
+              38,
+              15
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "Refine": {
+    "kind": "sweep_spline",
+    "path": [
+      {
+        "segment": 1,
+        "edits": [
+          {
+            "kind": "insert_knot",
+            "value": 0.5
+          },
+          {
+            "kind": "set_pole",
+            "index": 3,
+            "point_mm": [
+              72,
+              35.5,
+              14.5
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "Bore": {
+    "kind": "sweep_spline",
+    "path": [
+      {
+        "segment": 1,
+        "edits": [
+          {
+            "kind": "set_pole",
+            "index": 2,
+            "point_mm": [
+              124,
+              20,
+              13
+            ]
+          },
+          {
+            "kind": "set_pole",
+            "index": 3,
+            "point_mm": [
+              132,
+              20,
+              19
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "Rail": {
+    "kind": "sweep_spline",
+    "guide": [
+      {
+        "segment": 1,
+        "edits": [
+          {
+            "kind": "set_pole",
+            "index": 2,
+            "point_mm": [
+              72,
+              34,
+              11
+            ]
+          },
+          {
+            "kind": "set_pole",
+            "index": 3,
+            "point_mm": [
+              72,
+              38,
+              17
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "Exact": {
+    "kind": "sweep_spline",
+    "path": [
+      {
+        "segment": 1,
+        "edits": [
+          {
+            "kind": "insert_knot",
+            "value": 0.5
+          },
+          {
+            "kind": "set_pole",
+            "index": 3,
+            "point_mm": [
+              72,
+              35.5,
+              14.5
+            ]
+          },
+          {
+            "kind": "set_weight",
+            "index": 3,
+            "weight": 1.15
+          }
+        ]
+      }
+    ]
+  },
+  "Weighted": {
+    "kind": "sweep_spline",
+    "path": [
+      {
+        "segment": 1,
+        "edits": [
+          {
+            "kind": "set_weight",
+            "index": 3,
+            "weight": 1.15
+          }
+        ],
+        "polynomial_tolerance_mm": 0.01
+      }
+    ]
+  }
+}

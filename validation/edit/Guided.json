@@ -1,0 +1,112 @@
+{
+  "source": {
+    "kind": "snapshot",
+    "state": {
+      "target": {
+        "name": "Guided",
+        "kind": "sweep"
+      },
+      "participants": [
+        "Stock:1"
+      ],
+      "definition": {
+        "kind": "sweep",
+        "path": [
+          {
+            "source": {
+              "sketch": "Initial",
+              "curve": "line",
+              "index": 1
+            },
+            "from_mm": [
+              70,
+              40,
+              20
+            ],
+            "to_mm": [
+              70,
+              40,
+              12
+            ],
+            "length_mm": 8
+          }
+        ],
+        "guide": [
+          {
+            "source": {
+              "sketch": "Guide1",
+              "curve": "line",
+              "index": 1
+            },
+            "from_mm": [
+              72,
+              40,
+              20
+            ],
+            "to_mm": [
+              72,
+              40,
+              12
+            ],
+            "length_mm": 8
+          }
+        ]
+      }
+    },
+    "curves": [
+      {
+        "source": {
+          "sketch": "Deeper",
+          "curve": "line",
+          "index": 1
+        },
+        "from_mm": [
+          70,
+          40,
+          20
+        ],
+        "to_mm": [
+          70,
+          40,
+          8
+        ],
+        "length_mm": 12
+      },
+      {
+        "source": {
+          "sketch": "Guide2",
+          "curve": "line",
+          "index": 1
+        },
+        "from_mm": [
+          72,
+          40,
+          20
+        ],
+        "to_mm": [
+          72,
+          40,
+          8
+        ],
+        "length_mm": 12
+      }
+    ]
+  },
+  "change": {
+    "kind": "sweep",
+    "path": [
+      {
+        "sketch": "Deeper",
+        "curve": "line",
+        "index": 1
+      }
+    ],
+    "guide": [
+      {
+        "sketch": "Guide2",
+        "curve": "line",
+        "index": 1
+      }
+    ]
+  }
+}

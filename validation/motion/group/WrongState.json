@@ -1,0 +1,14 @@
+{
+  "group": {
+    "model_states": [
+      {
+        "path": [
+          "West",
+          "Rail-A"
+        ],
+        "root_state": "AccessB",
+        "name": "Service"
+      }
+    ]
+  }
+}

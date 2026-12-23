@@ -1,0 +1,17 @@
+{
+  "steps": [
+    {"op":"sector_revolve","input":{
+      "name":"Sleeve","axis":"X","direction":"positive","angles_deg":[80,30],"operation":"new_body",
+      "section":{"kind":"polygons","name":"SleeveProfile","plane":"XY",
+        "loops_mm":[[[0,10],[8,10],[8,20],[0,20]],[[2,12],[2,16],[6,16],[6,12]]]}
+    }},
+    {"op":"sector_revolve","input":{
+      "name":"Relief","axis":"X","direction":"negative","angles_deg":[15,20],"operation":"cut","affected_bodies":[1],
+      "section":{"kind":"constrained","sketch":{
+        "name":"ReliefProfile","plane":"XY","parameter_prefix":"ReliefSize",
+        "network":{"points_mm":[[4,18]],"circles":[{"center":1,"radius_mm":1}],
+          "constraints":[{"kind":"ground","point":1},{"kind":"radius","circle":1}]}
+      }}
+    }}
+  ]
+}

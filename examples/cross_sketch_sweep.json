@@ -1,0 +1,12 @@
+{
+  "steps": [
+    {"op":"constrained_sketch","input":{"name":"RibSection","plane":"XY","parameter_prefix":"RibDim","network":{"points_mm":[[-0.4,-0.8],[1,-0.8],[1,0.5],[-0.4,0.5]],"lines":[[1,2],[2,3],[3,4],[4,1]],"constraints":[{"kind":"ground","point":2},{"kind":"horizontal","line":1},{"kind":"vertical","line":2},{"kind":"horizontal","line":3},{"kind":"vertical","line":4},{"kind":"distance","points":[1,2]},{"kind":"distance","points":[2,3]}]}}},
+    {"op":"spatial_curve","input":{"name":"Spine1","curve":{"kind":"nurbs","order":4,"poles_mm":[[0,0,0],[0.0,0.0,2.0],[1.0,0.0,4.0],[3.0,1.0,6.0]],"knots":[0,0,0,0,1,1,1,1]}}},
+    {"op":"spatial_curve","input":{"name":"Spine2","curve":{"kind":"control_spline","points_mm":[[3.0,1.0,6.0],[5.0,2.0,8.0],[8.0,4.0,10.0],[12,8,12]]}}},
+    {"op":"spatial_curve","input":{"name":"Track1","curve":{"kind":"nurbs","order":4,"poles_mm":[[1,0,0],[1.0,0.0,2.0],[2.0,0.0,4.0],[4.0,0.875,6.0]],"knots":[0,0,0,0,1,1,1,1]}}},
+    {"op":"spatial_curve","input":{"name":"Track2","curve":{"kind":"control_spline","points_mm":[[4.0,0.875,6.0],[6.0,1.75,8.0],[9.0,3.5,10.0],[13,7,12]]}}},
+    {"op":"spatial_curve","input":{"name":"JoinedSpine","curve":{"kind":"join_splines","path":"Spine1","segments":[{"kind":"fixed_spline","index":1},{"sketch":"Spine2","kind":"control_spline","index":1}]}}},
+    {"op":"spatial_curve","input":{"name":"JoinedTrack","curve":{"kind":"join_splines","path":"Track1","segments":[{"kind":"fixed_spline","index":1},{"sketch":"Track2","kind":"control_spline","index":1}]}}},
+    {"op":"sweep","input":{"name":"CurvedRib","sketch":"RibSection","operation":"new_body","path":"JoinedSpine","segments":[{"kind":"fixed_spline","index":1}]}}
+  ]
+}

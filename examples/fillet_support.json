@@ -1,0 +1,9 @@
+{
+  "steps":[
+    {"op":"sketch","input":{"name":"Footprint","plane":"XY","entities":[
+      {"kind":"polygon","points":[[0,0],[60,0],[60,30],[40,50],[0,50]]},
+      {"kind":"circle","center":[14,10],"diameter_mm":8}
+    ]}},
+    {"op":"extrude","input":{"name":"Support","sketch":"Footprint","operation":"new_body","direction":"positive","distance_mm":20}}
+  ]
+}

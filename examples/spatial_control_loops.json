@@ -1,0 +1,52 @@
+{
+  "steps": [
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "ControlLoop",
+        "parameter_prefix": "LoopEdge",
+        "network": {
+          "points_mm": [[10,12,15],[28,8,23],[41,28,27],[29,44,22],[10,24,31]],
+          "lines": [],
+          "control_splines": [{"points":[1,2,3,4,5],"closed":true}],
+          "constraints": [
+            {"kind":"ground","point":1},
+            {"kind":"distance","points":[5,1]}
+          ]
+        }
+      }
+    },
+    {
+      "op": "constrained_path",
+      "input": {
+        "name": "ReferenceLoop",
+        "network": {
+          "points_mm": [[4,8,3],[27,1,10],[40,20,9],[17,32,12],[0,0,0],[15,0,0],[15.02,0,0],[30,0,0]],
+          "lines": [[5,6],[7,8]],
+          "control_splines": [{"points":[1,2,3,4],"closed":true,"construction":true}],
+          "constraints": [{"kind":"ground_spline","spline":1}]
+        }
+      }
+    },
+    {
+      "op": "spatial_curve",
+      "input": {
+        "name": "EditableLoop",
+        "curve": {
+          "kind": "control_spline",
+          "points_mm": [[0,0,4],[18,0,10],[32,15,18],[18,28,9],[0,20,3]],
+          "closed": true
+        }
+      }
+    },
+    {
+      "op": "edit_spatial_spline",
+      "input": {
+        "path": "EditableLoop",
+        "spline": {"kind":"control_spline","index":1},
+        "point": 3,
+        "move_to_mm": [38,16,22]
+      }
+    }
+  ]
+}

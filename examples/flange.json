@@ -1,0 +1,97 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "name": "Ring",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "circle",
+            "diameter_mm": 100,
+            "center": [
+              0,
+              0
+            ]
+          },
+          {
+            "kind": "circle",
+            "diameter_mm": 42,
+            "center": [
+              0,
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "sketch_constraint",
+      "input": {
+        "sketch": "Ring",
+        "relation": "diameter",
+        "first": {
+          "kind": "circle",
+          "index": 1
+        },
+        "text_mm": [
+          60,
+          30
+        ],
+        "parameter": "MCP_Outside",
+        "expression": "100 mm"
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {
+        "name": "Base",
+        "sketch": "Ring",
+        "distance_mm": 10,
+        "direction": "positive",
+        "operation": "join"
+      }
+    },
+    {
+      "op": "work_geometry",
+      "input": {
+        "kind": "offset_plane",
+        "plane": "XY",
+        "name": "Top",
+        "offset_mm": 10
+      }
+    },
+    {
+      "op": "hole",
+      "input": {
+        "name": "Seat",
+        "plane": "Top",
+        "centers_mm": [
+          [
+            36,
+            0
+          ]
+        ],
+        "diameter_mm": 6.5,
+        "direction": "negative",
+        "recess": {
+          "kind": "counterbore",
+          "diameter_mm": 11,
+          "depth_mm": 4
+        }
+      }
+    },
+    {
+      "op": "circular_pattern",
+      "input": {
+        "name": "SixSeats",
+        "features": [
+          "Seat"
+        ],
+        "axis": "Z",
+        "count": 6,
+        "angle_deg": 360
+      }
+    }
+  ]
+}

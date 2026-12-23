@@ -1,0 +1,10 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"BlankOutline","plane":"XY","entities":[
+      {"kind":"rectangle","a":[0,0],"b":[80,50]}
+    ]}},
+    {"op":"sheet_feature","input":{"name":"CornerBlank","feature":{
+      "kind":"face","sketch":"BlankOutline","thickness_mm":2,"direction":"positive"
+    }}}
+  ]
+}

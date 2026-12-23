@@ -1,0 +1,84 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "name": "Blank",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "rectangle",
+            "a": [
+              -65,
+              -45
+            ],
+            "b": [
+              65,
+              45
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {
+        "name": "Plate",
+        "sketch": "Blank",
+        "distance_mm": 8,
+        "direction": "positive",
+        "operation": "join"
+      }
+    },
+    {
+      "op": "sketch",
+      "input": {
+        "name": "Vent",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "slot",
+            "start": [
+              -46,
+              -28
+            ],
+            "end": [
+              -34,
+              -28
+            ],
+            "width_mm": 6
+          }
+        ]
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {
+        "name": "ThroughSlot",
+        "sketch": "Vent",
+        "direction": "positive",
+        "through_all": true,
+        "operation": "cut"
+      }
+    },
+    {
+      "op": "rectangular_pattern",
+      "input": {
+        "name": "Vents",
+        "features": [
+          "ThroughSlot"
+        ],
+        "first": {
+          "axis": "X",
+          "count": 5,
+          "spacing_mm": 20
+        },
+        "second": {
+          "axis": "Y",
+          "count": 5,
+          "spacing_mm": 14
+        }
+      }
+    }
+  ]
+}

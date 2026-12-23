@@ -1,0 +1,67 @@
+{
+  "source": {
+    "kind": "snapshot",
+    "state": {
+      "target": {
+        "name": "Channel",
+        "kind": "sweep"
+      },
+      "participants": [
+        "Stock:1"
+      ],
+      "definition": {
+        "kind": "sweep",
+        "path": [
+          {
+            "source": {
+              "sketch": "Sketch 4",
+              "curve": "line",
+              "index": 1
+            },
+            "from_mm": [
+              70,
+              40,
+              20
+            ],
+            "to_mm": [
+              70,
+              40,
+              8
+            ],
+            "length_mm": 12
+          }
+        ]
+      }
+    },
+    "curves": [
+      {
+        "source": {
+          "sketch": "Deeper",
+          "curve": "line",
+          "index": 1
+        },
+        "from_mm": [
+          70,
+          40,
+          20
+        ],
+        "to_mm": [
+          70,
+          40,
+          12
+        ],
+        "length_mm": 8
+      }
+    ]
+  },
+  "change": {
+    "kind": "sweep_trace",
+    "path": [
+      {
+        "sketch": "Deeper",
+        "curve": "line",
+        "index": 1
+      }
+    ]
+  }
+}

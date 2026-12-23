@@ -1,0 +1,25 @@
+{
+  "steps": [
+    {
+      "op": "plastic",
+      "input": {
+        "name": "Rim",
+        "shape": {
+          "kind": "lip",
+          "panel": {
+            "width_mm": 64,
+            "height_mm": 42,
+            "thickness_mm": 4
+          },
+          "side": "socket",
+          "inset_mm": 4,
+          "wall_mm": 2,
+          "rise_mm": 2.5,
+          "side_gap_mm": 0.25,
+          "end_gap_mm": 0.3,
+          "corner_radius_mm": 9
+        }
+      }
+    }
+  ]
+}

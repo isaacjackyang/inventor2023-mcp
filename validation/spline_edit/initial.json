@@ -1,0 +1,159 @@
+{
+  "state": {
+    "definition": {
+      "guide": [
+        {
+          "from_mm": [
+            72.0,
+            34.0,
+            5.0
+          ],
+          "length_mm": 18.522542072034504,
+          "nurbs": {
+            "knots": [
+              1.0,
+              1.0,
+              1.0,
+              1.0,
+              2.0,
+              2.0,
+              2.0,
+              2.0
+            ],
+            "order": 4,
+            "plane_normal": [
+              -1.0,
+              0.0,
+              0.0
+            ],
+            "poles_mm": [
+              [
+                72.0,
+                34.0,
+                5.0
+              ],
+              [
+                72.0,
+                34.0,
+                11.0
+              ],
+              [
+                72.0,
+                38.0,
+                17.0
+              ],
+              [
+                72.0,
+                38.0,
+                23.0
+              ]
+            ],
+            "weights": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "reference_hash": "c05a72b7a9c355166616d2b808b6155f713fc261d69d8dc4d8cb3d9d7625bcd4",
+          "source": {
+            "curve": "control_point_spline",
+            "index": 1,
+            "occurrence": null,
+            "sketch": "McpRail"
+          },
+          "to_mm": [
+            72.0,
+            38.0,
+            23.0
+          ]
+        }
+      ],
+      "kind": "sweep",
+      "path": [
+        {
+          "from_mm": [
+            72.0,
+            33.0,
+            5.0
+          ],
+          "length_mm": 18.522542072034504,
+          "nurbs": {
+            "knots": [
+              0.0,
+              0.0,
+              0.0,
+              0.0,
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ],
+            "order": 4,
+            "plane_normal": [
+              -1.0,
+              0.0,
+              0.0
+            ],
+            "poles_mm": [
+              [
+                72.0,
+                33.0,
+                5.0
+              ],
+              [
+                72.0,
+                33.0,
+                11.0
+              ],
+              [
+                72.0,
+                37.0,
+                17.0
+              ],
+              [
+                72.0,
+                37.0,
+                23.0
+              ]
+            ],
+            "weights": [
+              1.0,
+              1.0,
+              1.0,
+              1.0
+            ]
+          },
+          "reference_hash": "a673cf9295f855ac48941377c7bef5b7ff3e1af20193d125fc7e530ea841a3df",
+          "source": {
+            "curve": "fixed_spline",
+            "index": 1,
+            "occurrence": null,
+            "sketch": "McpPath"
+          },
+          "to_mm": [
+            72.0,
+            37.0,
+            23.0
+          ]
+        }
+      ]
+    },
+    "participants": [
+      "Stock:1"
+    ],
+    "target": {
+      "kind": "sweep",
+      "name": "BlendPass"
+    }
+  },
+  "identities": {
+    "count": 2,
+    "feature": "3d9b2ed3a64cf0d5318965774dcc8b47efb558fc7d7e4798db01b7185d416d17",
+    "participants": [
+      "9c31e551eb76bc0975c53a0c5bdf22d730af2310481da621a7270772d1ad43c5"
+    ],
+    "profile_sketch": "726c2d37e111cfe4202ee904947089ce5574e90a592109444e34b5ff5345d1be",
+    "scaling": 59395
+  }
+}

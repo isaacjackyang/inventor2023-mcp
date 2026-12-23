@@ -1,0 +1,9 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"RingSection","plane":"XY","entities":[
+      {"kind":"line","start":[-5,20],"end":[5,20]},
+      {"kind":"arc","start":[5,20],"mid":[0,25],"end":[-5,20]}
+    ]}},
+    {"op":"revolve","input":{"name":"HalfRoundRing","sketch":"RingSection","axis":"X","direction":"positive","angle_deg":360,"operation":"new_body"}}
+  ]
+}

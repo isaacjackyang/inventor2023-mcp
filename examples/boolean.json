@@ -1,0 +1,78 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "name": "First",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "circle",
+            "diameter_mm": 48,
+            "center": [
+              0,
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {
+        "name": "Base",
+        "sketch": "First",
+        "distance_mm": 15,
+        "direction": "positive",
+        "operation": "join"
+      }
+    },
+    {
+      "op": "sketch",
+      "input": {
+        "name": "Second",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "circle",
+            "diameter_mm": 38,
+            "center": [
+              30,
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {
+        "name": "Boss",
+        "sketch": "Second",
+        "distance_mm": 20,
+        "direction": "positive",
+        "operation": "new_body"
+      }
+    },
+    {
+      "op": "combine",
+      "input": {
+        "name": "Union",
+        "base": 1,
+        "tools": [
+          2
+        ],
+        "operation": "join",
+        "keep_tools": false
+      }
+    },
+    {
+      "op": "split_body",
+      "input": {
+        "name": "Split",
+        "plane": "XZ",
+        "body": 1
+      }
+    }
+  ]
+}

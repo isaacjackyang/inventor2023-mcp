@@ -1,0 +1,26 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"TrimDemo","plane":"XY","entities":[
+      {"kind":"line","start":[0,5],"end":[40,5]},
+      {"kind":"line","start":[30,0],"end":[30,12],"construction":true},
+      {"kind":"arc","start":[70,5],"mid":[60,15],"end":[50,5]},
+      {"kind":"line","start":[0,30],"end":[40,30]}
+    ]}},
+    {"op":"sketch_constraint","input":{"sketch":"TrimDemo","relation":"horizontal","first":{"kind":"line","index":1}}},
+    {"op":"sketch_constraint","input":{"sketch":"TrimDemo","relation":"radius","first":{"kind":"arc","index":1},"text_mm":[75,20],"parameter":"DemoRadius","expression":"10 mm"}},
+    {"op":"modify_sketch","input":{"sketch":"TrimDemo","edit":{
+      "action":"adjust_endpoint","entity":{"kind":"line","index":1},"mode":"trim","end":"end",
+      "expected":{"kind":"line","start":[0,5],"end":[40,5]},
+      "target":{"kind":"entity","boundary":{"kind":"line","index":2}}
+    }}},
+    {"op":"modify_sketch","input":{"sketch":"TrimDemo","edit":{
+      "action":"adjust_endpoint","entity":{"kind":"arc","index":1},"mode":"trim","end":"end",
+      "expected":{"kind":"arc","center":[60,5],"start":[70,5],"end":[50,5],"ccw":true},
+      "target":{"kind":"distance","distance_mm":15.707963267948966}
+    }}},
+    {"op":"modify_sketch","input":{"sketch":"TrimDemo","edit":{
+      "action":"adjust_endpoint","entity":{"kind":"line","index":3},"mode":"split","end":"start",
+      "target":{"kind":"point","at":[15,30]}
+    }}}
+  ]
+}

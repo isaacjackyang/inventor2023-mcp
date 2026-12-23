@@ -1,0 +1,17 @@
+{
+  "steps":[
+    {"op":"constrained_path","input":{
+      "name":"ControlGuide","parameter_prefix":"Handle",
+      "network":{
+        "points_mm":[[10,10,10],[25,10,10],[35,10,10],[45,20,15],[50,30,25]],
+        "lines":[[1,2]],
+        "control_splines":[[2,3,4,5]],
+        "constraints":[
+          {"kind":"ground_line","line":1},
+          {"kind":"tangent_spline","line":1,"spline":1},
+          {"kind":"distance","points":[2,3]}
+        ]
+      }
+    }}
+  ]
+}

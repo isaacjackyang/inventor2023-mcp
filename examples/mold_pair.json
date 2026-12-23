@@ -1,0 +1,17 @@
+{
+  "steps":[
+    {"op":"sketch","input":{"name":"PartShape","plane":"XY","entities":[{"kind":"rectangle","a":[-20,-15],"b":[20,15]}]}},
+    {"op":"extrude","input":{"name":"Product","sketch":"PartShape","distance_mm":10,"operation":"join","direction":"symmetric"}},
+    {"op":"sketch","input":{"name":"BlockShape","plane":"XY","entities":[{"kind":"rectangle","a":[-40,-35],"b":[40,35]}]}},
+    {"op":"extrude","input":{"name":"Block","sketch":"BlockShape","distance_mm":30,"operation":"new_body","direction":"symmetric"}},
+    {"op":"sketch","input":{"name":"Patch1","plane":"XY","entities":[{"kind":"rectangle","a":[-45,-40],"b":[45,-15]}]}},
+    {"op":"boundary_patch","input":{"name":"Runoff1","sketch":"Patch1"}},
+    {"op":"sketch","input":{"name":"Patch2","plane":"XY","entities":[{"kind":"rectangle","a":[-45,15],"b":[45,40]}]}},
+    {"op":"boundary_patch","input":{"name":"Runoff2","sketch":"Patch2"}},
+    {"op":"sketch","input":{"name":"Patch3","plane":"XY","entities":[{"kind":"rectangle","a":[-45,-15],"b":[-20,15]}]}},
+    {"op":"boundary_patch","input":{"name":"Runoff3","sketch":"Patch3"}},
+    {"op":"sketch","input":{"name":"Patch4","plane":"XY","entities":[{"kind":"rectangle","a":[20,-15],"b":[45,15]}]}},
+    {"op":"boundary_patch","input":{"name":"Runoff4","sketch":"Patch4"}},
+    {"op":"core_cavity","input":{"name":"Mold","part_body":1,"workpiece_body":2,"runoff":[{"work_surface":1,"body":1},{"work_surface":2,"body":1},{"work_surface":3,"body":1},{"work_surface":4,"body":1}],"pull":[0,0,1],"tolerance_mm":0.0005}}
+  ]
+}

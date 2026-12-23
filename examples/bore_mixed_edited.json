@@ -1,0 +1,213 @@
+{
+  "steps": [
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "Level001",
+        "origin_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "x_direction": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "y_direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "kind": "polygon",
+            "points": [
+              [
+                -32.0,
+                -20.0
+              ],
+              [
+                -32.0,
+                20.0
+              ],
+              [
+                32.0,
+                20.0
+              ],
+              [
+                32.0,
+                -20.0
+              ]
+            ]
+          }
+        ],
+        "name": "StockProfile",
+        "plane": "Level001"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "direction": "positive",
+        "distance_mm": 24.0,
+        "name": "Stock",
+        "operation": "new_body",
+        "sketch": "StockProfile"
+      },
+      "op": "extrude"
+    },
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "Level002",
+        "origin_mm": [
+          0.0,
+          0.0,
+          24.0
+        ],
+        "x_direction": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "y_direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "centers_mm": [
+          [
+            -5.0,
+            2.0
+          ]
+        ],
+        "diameter_mm": 7.0,
+        "direction": "negative",
+        "name": "Bore001",
+        "plane": "Level002"
+      },
+      "op": "hole"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "center": [
+              -5.0,
+              2.0
+            ],
+            "diameter_mm": 17.0,
+            "kind": "circle"
+          }
+        ],
+        "name": "Bore001RecessProfile",
+        "plane": "Level002"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "first": {
+          "index": 1,
+          "kind": "circle"
+        },
+        "parameter": "Bore001RecessDiameter",
+        "relation": "diameter",
+        "sketch": "Bore001RecessProfile",
+        "text_mm": [
+          6.899999999999999,
+          13.899999999999999
+        ]
+      },
+      "op": "sketch_constraint"
+    },
+    {
+      "input": {
+        "direction": "negative",
+        "distance_mm": 5.5,
+        "name": "Bore001Recess",
+        "operation": "cut",
+        "sketch": "Bore001RecessProfile"
+      },
+      "op": "extrude"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "center": [
+              -5.0,
+              2.0
+            ],
+            "diameter_mm": 15.0,
+            "kind": "circle"
+          }
+        ],
+        "name": "Bore001Opposite01Entry",
+        "plane": "Level001"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "Level003",
+        "origin_mm": [
+          0.0,
+          0.0,
+          4.000000000003587
+        ],
+        "x_direction": [
+          1.0,
+          0.0,
+          0.0
+        ],
+        "y_direction": [
+          0.0,
+          1.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "center": [
+              -5.0,
+              2.0
+            ],
+            "diameter_mm": 7.0,
+            "kind": "circle"
+          }
+        ],
+        "name": "Bore001Opposite01Neck",
+        "plane": "Level003"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "name": "Bore001Opposite01",
+        "operation": "cut",
+        "sections": [
+          "Bore001Opposite01Entry",
+          "Bore001Opposite01Neck"
+        ]
+      },
+      "op": "loft"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "steps": [
+    {"op":"sketch","input":{"name":"RingSection","plane":"XY","entities":[
+      {"kind":"circle","center":[0,0],"diameter_mm":40},
+      {"kind":"circle","center":[0,0],"diameter_mm":16}
+    ]}},
+    {"op":"extrude","input":{"name":"Annulus","sketch":"RingSection","operation":"new_body","direction":"positive","distance_mm":6}}
+  ]
+}

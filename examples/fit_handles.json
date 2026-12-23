@@ -1,0 +1,31 @@
+{
+  "steps": [
+    {"op":"constrained_sketch","input":{
+      "name":"Crown","plane":"XY","parameter_prefix":"CrownWidth",
+      "network":{
+        "points_mm":[[0,0],[10,6],[20,8],[30,6],[40,0]],
+        "lines":[[5,1]],
+        "fit_splines":[{"points":[1,2,3,4,5],"method":"sweet"}],
+        "constraints":[{"kind":"ground","point":1},{"kind":"horizontal","line":1},{"kind":"distance","points":[1,5]}]
+      }
+    }},
+    {"op":"constrained_path","input":{
+      "name":"Guide","parameter_prefix":"GuideChord",
+      "network":{
+        "points_mm":[[0,0,5],[10,6,9],[20,8,12],[30,6,16],[40,0,17]],
+        "lines":[],
+        "fit_splines":[{"points":[1,2,3,4,5],"method":"smooth"}],
+        "constraints":[{"kind":"ground","point":1},{"kind":"distance","points":[1,2]}]
+      }
+    }},
+    {"op":"edit_fit_handles","input":{"sketch":"Crown","spatial":false,"index":1,
+      "change":{"changes":[{"point":3,"tangent":[5,1],"weight":0.85}],"max_deviation_mm":4}}},
+    {"op":"edit_fit_handles","input":{"sketch":"Guide","spatial":true,"index":1,
+      "change":{"changes":[{"point":3,"tangent":[5,1,2],"weight":1.15}],"max_deviation_mm":6}}},
+    {"op":"edit_fit_handles","input":{"sketch":"Crown","spatial":false,"index":1,
+      "change":{"changes":[{"point":3,"weight":1.1}],"max_deviation_mm":3}}},
+    {"op":"edit_fit_handles","input":{"sketch":"Guide","spatial":true,"index":1,
+      "change":{"changes":[{"point":3,"disable":true}],"max_deviation_mm":6}}},
+    {"op":"extrude","input":{"name":"CrownBlank","sketch":"Crown","operation":"new_body","direction":"positive","distance_mm":6}}
+  ]
+}

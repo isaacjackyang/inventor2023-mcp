@@ -1,0 +1,112 @@
+{
+  "steps": [
+    {
+      "op": "sketch",
+      "input": {
+        "name": "BlankProfile",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "rectangle",
+            "a": [
+              -50,
+              -35
+            ],
+            "b": [
+              50,
+              35
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {
+        "name": "Plate",
+        "sketch": "BlankProfile",
+        "distance_mm": 5,
+        "direction": "positive",
+        "operation": "new_body"
+      }
+    },
+    {
+      "op": "sketch",
+      "input": {
+        "name": "Pierce",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "circle",
+            "center": [
+              30,
+              0
+            ],
+            "diameter_mm": 6
+          }
+        ]
+      }
+    },
+    {
+      "op": "extrude",
+      "input": {
+        "name": "FirstCut",
+        "sketch": "Pierce",
+        "distance_mm": 5,
+        "direction": "positive",
+        "operation": "cut"
+      }
+    },
+    {
+      "op": "sketch",
+      "input": {
+        "name": "Route",
+        "plane": "XY",
+        "entities": [
+          {
+            "kind": "arc",
+            "start": [
+              30,
+              0
+            ],
+            "mid": [
+              0,
+              30
+            ],
+            "end": [
+              -30,
+              0
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "op": "pattern",
+      "input": {
+        "name": "ArcArray",
+        "features": [
+          "FirstCut"
+        ],
+        "layout": {
+          "kind": "along_curve",
+          "route": {
+            "kind": "planar",
+            "sketch": "Route",
+            "curves": [
+              {
+                "kind": "arc",
+                "index": 1
+              }
+            ]
+          },
+          "spacing": {
+            "kind": "fit_path",
+            "count": 5
+          },
+          "follow_tangent": true
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "steps":[
+    {
+      "op":"sketch",
+      "input":{"name":"NurbsSection","plane":"XY","entities":[
+        {"kind":"nurbs","order":3,"poles_mm":[[0,0],[20,20],[40,0],[20,0],[0,0]],"knots":[0,0,0,1,1,2,2,2]}
+      ]}
+    },
+    {
+      "op":"extrude",
+      "input":{"name":"ArchBody","sketch":"NurbsSection","operation":"new_body","direction":"positive","distance_mm":6}
+    },
+    {
+      "op":"edit_nurbs",
+      "input":{"sketch":"NurbsSection","index":1,
+        "change":{
+          "source":{"planar":{"order":3,"poles_mm":[[0,0],[20,20],[40,0],[20,0],[0,0]],"knots":[0,0,0,1,1,2,2,2]}},
+          "edits":[{"kind":"set_pole","index":2,"point_mm":[20,30]},{"kind":"insert_knot","value":0.5}]
+        }
+      }
+    },
+    {
+      "op":"spatial_curve",
+      "input":{"name":"GuideNurbs","curve":{"kind":"nurbs","order":3,"poles_mm":[[0,0,2],[10,20,4],[21,16,8],[30,0,12],[44,0,17]],"knots":[0,0,0,1,2,3,3,3]}}
+    },
+    {
+      "op":"edit_nurbs",
+      "input":{"sketch":"GuideNurbs","index":1,
+        "change":{
+          "source":{"spatial":{"order":3,"poles_mm":[[0,0,2],[10,20,4],[21,16,8],[30,0,12],[44,0,17]],"knots":[0,0,0,1,2,3,3,3]}},
+          "edits":[{"kind":"set_weight","index":2,"weight":1.5},{"kind":"set_knot","index":4,"value":0.75},{"kind":"insert_knot","value":1.25}]
+        }
+      }
+    }
+  ]
+}

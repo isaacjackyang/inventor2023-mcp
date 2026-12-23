@@ -1,0 +1,120 @@
+{
+  "steps": [
+    {
+      "input": {
+        "direction": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "kind": "axis",
+        "name": "TurnAxis",
+        "origin_mm": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "kind": "fixed_plane",
+        "name": "TurnPlane",
+        "origin_mm": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "x_direction": [
+          0.0,
+          0.0,
+          1.0
+        ],
+        "y_direction": [
+          1.0,
+          0.0,
+          0.0
+        ]
+      },
+      "op": "work_geometry"
+    },
+    {
+      "input": {
+        "entities": [
+          {
+            "kind": "polygon",
+            "points": [
+              [
+                -10.0,
+                0.0
+              ],
+              [
+                26.0,
+                0.0
+              ],
+              [
+                22.0,
+                6.0
+              ],
+              [
+                14.0,
+                6.0
+              ],
+              [
+                12.0,
+                10.0
+              ],
+              [
+                8.0,
+                10.0
+              ],
+              [
+                8.0,
+                7.0
+              ],
+              [
+                5.0,
+                7.0
+              ],
+              [
+                5.0,
+                10.0
+              ],
+              [
+                0.0,
+                10.0
+              ],
+              [
+                0.0,
+                6.0
+              ],
+              [
+                -8.0,
+                6.0
+              ],
+              [
+                -10.0,
+                4.0
+              ]
+            ]
+          }
+        ],
+        "name": "TurnSection",
+        "plane": "TurnPlane"
+      },
+      "op": "sketch"
+    },
+    {
+      "input": {
+        "angle_deg": 360,
+        "axis": "TurnAxis",
+        "direction": "positive",
+        "name": "TurnedBody",
+        "operation": "join",
+        "sketch": "TurnSection"
+      },
+      "op": "revolve"
+    }
+  ]
+}

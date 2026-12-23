@@ -1,0 +1,10 @@
+{
+  "steps":[
+    {"op":"sketch","input":{"name":"WallProfile","plane":"XY","entities":[{"kind":"rectangle","a":[0,0],"b":[80,40]}]}},
+    {"op":"extrude","input":{"name":"OuterWall","sketch":"WallProfile","operation":"surface","direction":"positive","distance_mm":8}},
+    {"op":"sketch","input":{"name":"TubeProfile","plane":"XY","entities":[{"kind":"circle","center":[20,20],"diameter_mm":10}]}},
+    {"op":"extrude","input":{"name":"TubeWall","sketch":"TubeProfile","operation":"surface","direction":"positive","distance_mm":8}},
+    {"op":"sketch","input":{"name":"WindowProfile","plane":"XY","entities":[{"kind":"rectangle","a":[45,14],"b":[65,26]}]}},
+    {"op":"extrude","input":{"name":"WindowWall","sketch":"WindowProfile","operation":"surface","direction":"positive","distance_mm":8}}
+  ]
+}
