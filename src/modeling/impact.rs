@@ -1,6 +1,9 @@
 //! Dependency walks for ordered recipes and native Inventor model objects.
 use super::*;
+mod history;
 mod inputs;
+mod routes;
+mod sources;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 type Links = BTreeMap<(usize, usize), BTreeSet<String>>;
 
@@ -150,7 +153,9 @@ request!(PartImpact{
     /// Collection containing the root object, e.g. features or sketches.
     group:ImpactGroup,name:String,offset:Option<usize>,
     /// Include model browser FullPath for features and sketches on this page.
-    browser_paths:Option<bool>
+    browser_paths:Option<bool>,
+    /// Recover consumed inputs before their feature on a hidden temporary copy. Requires a saved, clean IPT.
+    consumed_inputs:Option<bool>
 });
 
 impl ImpactGroup {
@@ -173,11 +178,18 @@ struct Node {
     name: String,
     object: Obj,
     health: Option<i32>,
+    // None is the requested active part. Never bind a root to another document by name.
+    document: Option<usize>,
+    collection: &'static str,
 }
 impl Node {
     fn row(&self, id: usize) -> Value {
-        json!({"id":id+1,"collection":self.kind.collection(),"name":self.name,"health":self.health,
-            "needs_attention":self.health.is_none_or(|code|!matches!(code,11778|11784|11785))})
+        let mut row = json!({"id":id+1,"collection":self.collection,"name":self.name,"health":self.health,
+            "needs_attention":self.health.is_none_or(|code|!matches!(code,11778|11784|11785))});
+        if let Some(doc) = self.document {
+            row["source_document"] = json!(doc + 1);
+        }
+        row
     }
 }
 fn address(o: &Obj) -> Result<usize> {
@@ -193,6 +205,9 @@ struct ModelGraph {
     issue_count: usize,
     owners: Vec<(usize, usize)>,
     started: std::time::Instant,
+    sources: Vec<sources::Source>,
+    recover_inputs: bool,
+    projected: VecDeque<(usize, Obj)>,
 }
 impl ModelGraph {
     fn warn(&mut self, index: usize, source: &str, message: impl std::fmt::Display) {
@@ -289,6 +304,14 @@ impl ModelGraph {
                             return Ok(());
                         }
                         let original = item.obj("ReferencedEntity")?;
+                        if original.optional("NativeObject").ok().flatten().is_some() {
+                            ensure!(
+                                self.projected.len() < 4096,
+                                "Too many projected proxy inputs"
+                            );
+                            self.projected.push_back((i, original));
+                            return Ok(());
+                        }
                         if original.int("Type")? == 67120176 {
                             // A projected edge may have several producing operations. Keep the evidence explicit.
                             let faces = original.obj("Faces")?;
@@ -358,9 +381,8 @@ impl ModelGraph {
             }
         }
     }
-    fn collect(c: &Obj) -> Result<Self> {
-        use ImpactGroup::*;
-        let mut graph = Self {
+    fn empty(recover_inputs: bool) -> Self {
+        Self {
             nodes: Vec::new(),
             addresses: BTreeMap::new(),
             links: Links::new(),
@@ -368,7 +390,21 @@ impl ModelGraph {
             issue_count: 0,
             owners: vec![],
             started: std::time::Instant::now(),
-        };
+            sources: vec![],
+            recover_inputs,
+            projected: VecDeque::new(),
+        }
+    }
+    fn collect(c: &Obj, recover_inputs: bool) -> Result<Self> {
+        let mut graph = Self::empty(recover_inputs);
+        graph.index_part(c, None)?;
+        Ok(graph)
+    }
+    fn index_part(&mut self, c: &Obj, document: Option<usize>) -> Result<()> {
+        use ImpactGroup::*;
+        let graph = self;
+        let first = graph.nodes.len();
+        let mut pending = vec![];
         for kind in [
             Features,
             Sketches,
@@ -382,32 +418,49 @@ impl ModelGraph {
             let coll = c.obj(kind.collection())?;
             let n = coll.int("Count")?;
             ensure!(
-                n >= 0 && n as usize + graph.nodes.len() <= 2048,
+                n >= 0 && n as usize + first + pending.len() <= 2048,
                 "Model exceeds 2048 indexed objects"
             );
             for j in 1..=n {
+                ensure!(
+                    graph.started.elapsed().as_secs() < 36,
+                    "Model indexing time budget reached"
+                );
                 let object = coll.item(j)?;
                 let name = object
                     .text("Name")
                     .with_context(|| format!("{} item {j}", kind.collection()))?;
-                let id = graph.nodes.len();
+                let id = first + pending.len();
                 let health = object.int("HealthStatus").ok();
-                if health.is_none() {
-                    graph.warn(id, "HealthStatus", "Unavailable");
-                }
-                ensure!(
-                    graph.addresses.insert(address(&object)?, id).is_none(),
-                    "Non-unique model object identity"
-                );
-                graph.nodes.push(Node {
-                    kind,
-                    name,
-                    object,
-                    health,
-                });
+                pending.push((
+                    address(&object)?,
+                    Node {
+                        kind,
+                        name,
+                        object,
+                        health,
+                        document,
+                        collection: kind.collection(),
+                    },
+                    id,
+                ));
             }
         }
-        for i in 0..graph.nodes.len() {
+        let mut seen = BTreeSet::new();
+        ensure!(
+            pending
+                .iter()
+                .all(|(addr, _, _)| !graph.addresses.contains_key(addr) && seen.insert(*addr)),
+            "Non-unique model object identity"
+        );
+        for (addr, node, id) in pending {
+            if node.health.is_none() {
+                graph.warn(id, "HealthStatus", "Unavailable");
+            }
+            graph.addresses.insert(addr, id);
+            graph.nodes.push(node);
+        }
+        for i in first..graph.nodes.len() {
             if graph.started.elapsed().as_secs() >= 36 {
                 graph.warn(
                     i,
@@ -424,20 +477,28 @@ impl ModelGraph {
         if let Err(err) = graph.inspect_material(c) {
             graph.global_issue("SurfaceBodies", err);
         }
-        Ok(graph)
+        Ok(())
     }
     // Model browser location is independent evidence. A node's container
     // alone does not imply a geometric dependency. Resolve only graph nodes
     // on the returned page and never activate a pane or select an object.
     fn browser_paths(&self, d: &Obj, report: &mut Value) -> Result<()> {
-        let model = d.obj("BrowserPanes")?.item("Model")?;
         let labels = report["path_nodes"]
             .as_array_mut()
             .context("Missing path nodes")?;
         for label in labels {
             if !matches!(
                 label["collection"].as_str(),
-                Some("Features" | "Sketches" | "Sketches3D")
+                Some(
+                    "Features"
+                        | "Sketches"
+                        | "Sketches3D"
+                        | "WorkPlanes"
+                        | "WorkAxes"
+                        | "WorkPoints"
+                        | "UserCoordinateSystems"
+                        | "Occurrences"
+                )
             ) {
                 continue;
             }
@@ -448,9 +509,17 @@ impl ModelGraph {
                     self.started.elapsed().as_secs() < 36,
                     "Browser inspection time budget reached"
                 );
+                let doc = node.document.map_or(d, |n| &self.sources[n].doc);
+                let model = doc.obj("BrowserPanes")?.item("Model")?;
                 let b = model.make("GetBrowserNodeFromObject", vec![node.object.as_arg()])?;
                 let path = b.text("FullPath")?;
                 ensure!(!path.trim().is_empty(), "Empty browser path");
+                // Return the native comparison independently of the display label. Labels
+                // can be renamed, localized, or shared between unrelated documents.
+                match b.obj("NativeObject").and_then(|o| o.same(&node.object)) {
+                    Ok(matches) => label["browser_identity_match"] = json!(matches),
+                    Err(e) => label["browser_identity_error"] = json!(format!("{e:#}")),
+                }
                 Ok(path)
             })();
             match path {
@@ -461,10 +530,11 @@ impl ModelGraph {
         Ok(())
     }
     fn report(&self, p: &PartImpact) -> Result<Value> {
-        let mut roots =
-            self.nodes.iter().enumerate().filter(|(_, n)| {
-                n.kind == p.group && n.name.to_lowercase() == p.name.to_lowercase()
-            });
+        let mut roots = self.nodes.iter().enumerate().filter(|(_, n)| {
+            n.document.is_none()
+                && n.kind == p.group
+                && n.name.to_lowercase() == p.name.to_lowercase()
+        });
         let (root, node) = roots
             .next()
             .context("Named root not found in this collection")?;
@@ -489,6 +559,7 @@ impl ModelGraph {
             row["cycle_with_root"] = json!(up.contains_key(&id) && down.contains_key(&id));
             rows.push(row);
         }
+        let routes = routes::alternatives(&self.links, root, &ordered[start..end], &mut context);
         let edges = self
             .links
             .iter()
@@ -509,8 +580,9 @@ impl ModelGraph {
             json!({"root":node.row(root),"indexed":self.nodes.len(),"upstream_count":up.len(),
             "downstream_count":down.len(),"total":ids.len(),"items":rows,
             "next_offset":(end<ids.len()).then_some(end),"path_nodes":labels,"links":edges,"ownership":owners,
+            "indirect_routes":routes, "external_documents":self.sources.iter().map(sources::Source::row).collect::<Vec<_>>(),
             "unresolved_count":self.issue_count,"unresolved":self.issues,
-            "scope":"Observed links, including inferred projected-edge adjacency. IDs apply to this snapshot only. Feature selections include profiles, paths, boundary loops, arrays and body creators. Edge adjacency and shared material origins do not establish build order. Other internal inputs and external references may be absent. An empty result cannot establish that deletion is safe."}),
+            "scope":"IDs apply to this snapshot only. Items show shortest paths. Indirect routes list simple paths of two or more links for this page, in dependency order. Browser identity, ownership, face adjacency and shared material do not establish build order. Derived sources use native reference entities. Unavailable, suppressed, unrecognized or consumed inputs may be absent. An empty result cannot establish that deletion is safe."}),
         )
     }
 }
@@ -520,7 +592,7 @@ pub(super) fn downstream_of(c: &Obj, features: &[String]) -> Result<(Vec<Value>,
     if features.is_empty() {
         return Ok((vec![], 0));
     }
-    let graph = ModelGraph::collect(c)?;
+    let graph = ModelGraph::collect(c, false)?;
     let mut roots = BTreeSet::new();
     for name in features {
         let root = graph
@@ -552,10 +624,22 @@ pub fn part_impact(a: &Obj, p: PartImpact) -> Result<Value> {
     if let Some(expected) = &p.geometry_version {
         ensure!(*expected == v, "Stale geometry");
     }
-    let graph = ModelGraph::collect(&c)?;
+    let mut graph = ModelGraph::collect(&c, p.consumed_inputs.unwrap_or(false))?;
+    let recovered = if graph.recover_inputs {
+        Some(graph.recover_selections(a, &d)?)
+    } else {
+        None
+    };
+    graph.follow_sources(&d);
     let mut report = graph.report(&p)?;
+    if let Some(recovered) = recovered {
+        report["consumed_inputs"] = recovered;
+    }
     if p.browser_paths.unwrap_or(false) {
         graph.browser_paths(&d, &mut report)?;
+    }
+    for source in &graph.sources {
+        source.verify()?;
     }
     ensure!(
         id(&active(a)?)? == p.document_id && c.text("ModelGeometryVersion")? == v,

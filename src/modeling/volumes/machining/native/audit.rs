@@ -1,4 +1,4 @@
-//! Read back one split sweep without recreating sketches or solving constraints.
+//! Read back one fully bound or split sweep without recreating sketches or solving constraints.
 use super::travel_native::spatial::{arc_midpoint, verify};
 use super::*;
 use select::distance;
@@ -6,8 +6,10 @@ use travel::spatial::Data;
 
 request!(AssemblySweepAudit {
     document_id:String,
-    /// Original spatial_sweep request with split_features=true.
+    /// Original spatial_sweep. Use split features, fully bound 3D occurrence sources, or existing IAM sources and their current exact geometry.
     cut: Machining,
+    /// On a single sweep, require the original sketch_key from an assembly_cut section-only commit.
+    expected_section_key: Option<String>,
     /// Optional identity_sha256 from a previous audit of this feature group.
     expected_identity_sha256: Option<String>
 });
@@ -91,14 +93,8 @@ pub(super) fn section(profile: &Obj, frame: &Frame, data: &Data, plan: &Plan) ->
 
 pub fn assembly_sweep_audit(app: &Obj, p: AssemblySweepAudit) -> Result<Value> {
     ensure!(
-        matches!(
-            &p.cut.profile,
-            Footprint::SpatialSweep {
-                split_features: Some(true),
-                ..
-            }
-        ),
-        "Use the original split_features sweep"
+        matches!(&p.cut.profile, Footprint::SpatialSweep { .. }) && p.cut.pattern.is_none(),
+        "Use an unpatterned spatial sweep"
     );
     let doc = target(app, &p.document_id, &[ASSEMBLY])?;
     ensure!(!doc.flag("RequiresUpdate")?, "Regenerate before audit");
@@ -117,6 +113,110 @@ pub fn assembly_sweep_audit(app: &Obj, p: AssemblySweepAudit) -> Result<Value> {
     let sweeps = c.obj("Features")?.obj("SweepFeatures")?;
     let mut keys = vec![];
     let mut rows = vec![];
+    if d.stages.is_empty() {
+        let check = if d.iam.is_some() {
+            d
+        } else {
+            super::preparation::data(&tool)?
+        };
+        let f = sweeps.item(p.cut.name.as_str())?;
+        let health = verify_participation(&f, &wanted, &p.cut.name)?;
+        let def = f.obj("Definition")?;
+        ensure!(
+            f.int("Operation")? == 20482,
+            "Expected an assembly sweep cut"
+        );
+        verify(&def, &tool, None)?;
+        let profile = f.obj("Profile")?;
+        let area = section(&profile, &tool.frame, check, plan)?;
+        let sketch = key(&profile.obj("Parent")?)?;
+        ensure!(
+            p.expected_section_key
+                .as_ref()
+                .is_none_or(|expected| *expected == sketch),
+            "Spatial sweep uses a different section sketch"
+        );
+        let mut source_keys = vec![];
+        for (path, legs) in [
+            ("Path", check.path.as_slice()),
+            ("GuideRail", check.rail.as_deref().unwrap_or_default()),
+        ] {
+            if legs.is_empty() {
+                continue;
+            }
+            let list = def.obj(path)?;
+            for (i, leg) in legs.iter().enumerate() {
+                if let Some(binding) = &d.iam {
+                    let picks = if path == "Path" {
+                        binding.path.as_slice()
+                    } else {
+                        binding.guide.as_deref().context("Missing guide")?
+                    };
+                    let pick = picks.get(i).context("Missing IAM curve")?;
+                    let actual = list.item(i as i32 + 1)?.obj("SketchEntity")?;
+                    ensure!(
+                        pick.source.entity(&c)?.same(&actual)?
+                            && key(&actual)? == pick.reference_hash,
+                        "Native IAM source replaced"
+                    );
+                    let mut association = json!({"role":path,"span":i+1,"curve":key(&actual)?,"sketch":key(&actual.obj("Parent")?)?});
+                    if let Some(via) = &pick.via_3d {
+                        association["via_3d"] =
+                            travel_native::spatial::projected(&c, &actual, via)?;
+                    }
+                    source_keys.push(association);
+                    continue;
+                }
+                let (reviewed, _) = travel_native::spatial::source_proxy(&c, leg)?;
+                let actual = list
+                    .item(i as i32 + 1)?
+                    .obj("SketchEntity")
+                    .context("Cannot certify native occurrence association from geometry alone")?;
+                let owner = actual.obj("ContainingOccurrence")?;
+                let curve = actual.obj("NativeObject")?;
+                ensure!(
+                    owner.same(&reviewed.obj("ContainingOccurrence")?)?
+                        && curve.same(&reviewed.obj("NativeObject")?)?,
+                    "Native path or guide has lost its occurrence linkage"
+                );
+                let doc = owner.obj("Definition")?.obj("Document")?;
+                source_keys.push(json!({"role":path,"span":i+1,"curve":key(&curve)?,
+                    "sketch":key(&curve.obj("Parent")?)?,"owner":key(&owner)?,
+                    "document":references::hash(doc.text("InternalName")?.as_bytes())}));
+            }
+        }
+        let feature = key(&f)?;
+        let signature = references::hash(&serde_json::to_vec(&(
+            &feature,
+            &sketch,
+            &source_keys,
+            &wanted,
+            participants(&f)?
+                .values()
+                .map(key)
+                .collect::<Result<Vec<_>>>()?,
+        ))?);
+        ensure!(
+            p.expected_identity_sha256
+                .as_ref()
+                .is_none_or(|s| *s == signature)
+                && c.text("ModelGeometryVersion")? == version
+                && !doc.flag("RequiresUpdate")?
+                && doc.flag("Dirty")? == dirty,
+            "Spatial sweep changed during audit or a native association was replaced"
+        );
+        return Ok(
+            json!({"document_id":p.document_id,"geometry_version":version,"identity_sha256":signature,
+            "identity_compared":p.expected_identity_sha256.is_some(),"source_associations":source_keys,
+            "feature":p.cut.name,"key":feature,"health":health,"participants":wanted,"section_mm2":area,
+            "sketch_key":sketch,"section_identity_compared":p.expected_section_key.is_some(),
+            "scope":if check.iam.is_some(){"Verified current profile, path, optional guide, participants and IAM sketch associations. Compare identity after editing source dimensions."}else{"Verified current profile, path, optional rail, participant and native proxy identities. A source edit and repeat audit are required to test automatic regeneration."}}),
+        );
+    }
+    ensure!(
+        p.expected_section_key.is_none(),
+        "A single section key cannot verify a split sweep"
+    );
     for stage in &d.stages {
         let f = sweeps
             .item(stage.name.as_str())

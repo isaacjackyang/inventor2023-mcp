@@ -4,6 +4,7 @@ use crate::com::Dispatch;
 use check::{coord, vector};
 use select::{dot, sub, unit};
 use sha2::{Digest, Sha256};
+mod limits;
 
 request!(FeaturePosition {
     /// Model-space point on the selected plane, in mm.
@@ -101,7 +102,7 @@ pub(crate) fn digest(path: &str) -> Result<String> {
     }
     Ok(references::hex_hash(hasher.finalize().into()))
 }
-fn row(def: &Obj, n: i32, member: Option<&str>) -> Result<()> {
+pub(in crate::modeling) fn row(def: &Obj, n: i32, member: Option<&str>) -> Result<()> {
     index(n)?;
     ensure!(def.flag("IsTableDriven")?, "IDE has no table");
     let r = def
@@ -270,7 +271,7 @@ impl FeatureInput {
         };
         match (self, ty) {
             (Self::Dimension { expression, .. }, Dispatch::FeatureParameterInput) => {
-                input.set("Expression", expression.as_str())?
+                limits::apply(x.d, &input, expression)?;
             }
             (
                 Self::Plane {
@@ -405,8 +406,32 @@ impl InsertFeature {
         finish_feature(coll.make("Add", vec![def.as_arg()])?, &self.name)
     }
 }
-request!(FeatureFile{document_id:String,path:String,row:Option<i32>,offset:Option<u32>,row_offset:Option<u32>});
+/// Read limits from a detached IDE definition, and check the corresponding
+/// live ModelParameter. Inventor does not expose limits on an inserted input.
+pub(in crate::modeling) fn check_placed_limit(
+    doc: &Obj,
+    detached: &Obj,
+    actual: &Obj,
+) -> Result<Value> {
+    limits::placed(doc, detached, actual)
+}
+request!(FeatureDimension {
+    /// One-based parameter input index in the selected IDE row.
+    index: i32,
+    expression: String
+});
+request!(FeatureFile{
+    document_id:String,path:String,row:Option<i32>,offset:Option<u32>,row_offset:Option<u32>,
+    /// Preview these dimensions on the detached definition. Does not insert a feature.
+    dimensions:Option<Vec<FeatureDimension>>
+});
 pub fn feature_inputs(a: &Obj, p: FeatureFile) -> Result<Value> {
+    if let Some(dims) = &p.dimensions {
+        indices(&dims.iter().map(|d| d.index).collect::<Vec<_>>())?;
+        for dim in dims {
+            expression(&dim.expression).context("invalid iFeature expression")?;
+        }
+    }
     let d = target(a, &p.document_id, &[PART])?;
     let path = local(&p.path, &["ide"])?;
     let key = digest(&path)?;
@@ -418,7 +443,8 @@ pub fn feature_inputs(a: &Obj, p: FeatureFile) -> Result<Value> {
     if let Some(n) = p.row {
         row(&def, n, None)?;
     }
-    let mut out = inspect::page(&def.obj("iFeatureInputs")?, p.offset, |i| {
+    let inputs = def.obj("iFeatureInputs")?;
+    let mut out = inspect::page(&inputs, p.offset, |i| {
         let code = i.int("Type")?;
         let mut r = json!({"name":i.text("Name")?,"prompt":i.text("Prompt")?,"type":code});
         if let Ok((dispatch, kind)) = subtype(code) {
@@ -428,6 +454,7 @@ pub fn feature_inputs(a: &Obj, p: FeatureFile) -> Result<Value> {
                 r["expression"] = json!(dim.text("Expression").ok());
                 r["default_expression"] = json!(dim.text("DefaultExpression").ok());
                 r["limit_count"] = json!(dim.int("LimitListCount").ok());
+                r["limits"] = limits::describe(&d, &dim)?;
             } else {
                 let mask = i.int("EntityType")?;
                 r["entity_type"] = json!(mask);
@@ -451,6 +478,24 @@ pub fn feature_inputs(a: &Obj, p: FeatureFile) -> Result<Value> {
             out["active"] =
                 json!({"index":active.int("Index")?,"member":active.text("MemberName")?});
         }
+    }
+    if let Some(dims) = p.dimensions {
+        // Report the source inputs above, even when a preview concerns a
+        // dimension outside the requested page. This definition is disposable.
+        let mut preview = Vec::with_capacity(dims.len());
+        for dim in dims {
+            let item = inputs.item(dim.index)?;
+            ensure!(
+                item.int("Type")? == 83943936,
+                "IDE input {} is not a dimension",
+                dim.index
+            );
+            let input = item.interface(Dispatch::FeatureParameterInput)?;
+            let mut result = limits::apply(&d, &input, &dim.expression)?;
+            result["index"] = json!(dim.index);
+            preview.push(result);
+        }
+        out["dimensions"] = json!(preview);
     }
     Ok(out)
 }

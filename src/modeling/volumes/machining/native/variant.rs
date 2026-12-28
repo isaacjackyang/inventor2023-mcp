@@ -28,6 +28,7 @@ fn supported(p: &Machining) -> Result<()> {
             Footprint::SpatialSweep {
                 split_features: None | Some(false),
                 biarc_tolerance_mm: None,
+                iam_sources: None,
                 ..
             }
         ) && p.pattern.is_none()
@@ -279,6 +280,10 @@ pub fn assembly_sweep_variant_plan(a: &Obj, p: SweepVariantPlan) -> Result<Value
     Ok(review(&d, &p.cut, &p.document_id)?.report)
 }
 fn execute(a: &Obj, p: AssemblyCut, trial: bool) -> Result<Value> {
+    ensure!(
+        p.prepare_spatial_profile.is_none(),
+        "prepare_spatial_profile requires assembly_cut_trial or assembly_cut, never a sweep variant"
+    );
     let doc = target(a, &p.document_id, &[ASSEMBLY])?;
     let tm = a.obj("TransactionManager")?;
     ensure!(

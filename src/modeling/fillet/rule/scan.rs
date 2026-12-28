@@ -231,6 +231,17 @@ impl FilletRule {
             .filter_map(|(&i, v)| (v.len() > 1).then_some(i))
             .collect::<Vec<_>>();
         let mut blocked = vec![];
+        if (0..self.groups.len()).any(|i| self.all_side(i).is_some()) {
+            if self.whole_side().is_none() {
+                blocked.push("whole_side_requires_single_group");
+            }
+            if x.c.obj("SurfaceBodies")?.int("Count")? != 1 {
+                blocked.push("whole_side_requires_single_body");
+            }
+            if self.smooth == Some(true) || self.groups.iter().any(|g| g.curvature == Some(true)) {
+                blocked.push("whole_side_requires_constant_tangent_radius");
+            }
+        }
         if !issues.is_empty() {
             blocked.push("inspection_failed");
         }
@@ -276,6 +287,10 @@ impl FilletRule {
  "groups":details,"edges":rows,"exclusion_hits":exclusion_hits,"excluded":omitted,"conflicting_edges":&overlapping[..overlapping.len().min(128)],"issues":&issues[..issues.len().min(12)],
  "baseline":baseline,"eligible":blocked.is_empty(),"can_apply":blocked.is_empty()&&document.is_some(),"blocked":blocked,
  "scope":"Native convex and concave collections only. Tangency expands before exclusions. Up to 128 rows per list. Geometry signatures are sampled at 0.000001 mm, not persistent references. Changed geometry is removed and added."});
+        if let Some(side) = self.whole_side() {
+            report["whole_side"] = json!({"selection":side, "smooth":false,
+                "scope":"Single solid and one constant tangent radius. Inventor re-evaluates the entire side on rebuild. expected_edges checks the initial selection only."});
+        }
         if blocked.is_empty() {
             if let Some(id) = document {
                 report["fingerprint"] = json!(digest(&(id, version, &report))?);

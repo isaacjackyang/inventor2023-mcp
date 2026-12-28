@@ -26,10 +26,13 @@ fn inputs(kind: i32) -> &'static [&'static str] {
         83916288 => &["Profile", "Path", "SweepGuide"],                           // SweepFeature
         83916800 => &["ThreadedFace", "StartEdge"],                               // ThreadFeature
         83952640 => &["Image.Parent", "Face.CreatedByFeature"],                   // DecalFeature
-        83953664 => &["Profile"],                                                 // EmbossFeature
-        83955200 => &["InputFaces"],                                              // ThickenFeature
+        83953152 => &["InputFaces"],       // DeleteFaceFeature
+        83967744 => &["Definition.Faces"], // MoveFaceFeature
+        84050432 => &["Definition.GeneratrixCurves"], // RuledSurfaceFeature
+        83953664 => &["Profile"],          // EmbossFeature
+        83955200 => &["InputFaces"],       // ThickenFeature
         83964672 => &["BoundaryPatchLoops"], // BoundaryPatchFeature
-        84001536 => &["ToolBodies"],         // CombineFeature
+        84001536 => &["ToolBodies"],       // CombineFeature
         84002048 => &["Definition.SurfaceBodies"], // MoveFeature
         84010240 => &[
             "PartBody",
@@ -45,7 +48,11 @@ fn inputs(kind: i32) -> &'static [&'static str] {
 impl ModelGraph {
     pub(super) fn inspect_feature_inputs(&mut self, i: usize) -> Result<()> {
         let f = self.nodes[i].object.clone();
-        for &key in inputs(f.int("Type")?) {
+        let kind = f.int("Type")?;
+        if self.recover_inputs && self.nodes[i].document.is_none() && history::candidate(kind) {
+            return Ok(());
+        }
+        for &key in inputs(kind) {
             self.input_time()?;
             if let Err(e) = self.feature_input(i, &f, key) {
                 self.warn(i, key, format!("{e:#}"));
@@ -54,7 +61,7 @@ impl ModelGraph {
         Ok(())
     }
 
-    fn input_time(&self) -> Result<()> {
+    pub(super) fn input_time(&self) -> Result<()> {
         ensure!(
             self.started.elapsed().as_secs() < 36,
             "Inspection time budget reached"

@@ -169,6 +169,14 @@ impl State {
             ensure!(set.insert(p), "Repeated participant");
         }
         let kind = match &self.definition {
+            Definition::RevolvePlanes { stops } => {
+                stops.validate()?;
+                Family::Revolve
+            }
+            Definition::RevolveLimit { extent } => {
+                extent.validate()?;
+                Family::Revolve
+            }
             Definition::Revolve { extent, frame, .. } => {
                 extent.sides()?;
                 if let Some(frame) = frame {
@@ -211,6 +219,25 @@ impl State {
         let mut report = json!({"state":self,"can_apply":false,"scope":"Definition comparison only. Trial evaluates native constraints and material changes."});
         if let Some(request) = change {
             let effects = match (&mut next.definition, request) {
+                (
+                    Definition::RevolvePlanes { stops },
+                    Change::RevolvePlanes {
+                        geometry_version,
+                        from_deg,
+                        to_deg,
+                    },
+                ) => stops.preview(*from_deg, *to_deg, geometry_version)?,
+                (
+                    Definition::RevolveLimit { extent },
+                    Change::RevolveLimit {
+                        extent: target,
+                        geometry_version,
+                    },
+                ) => {
+                    let review = extent.preview(target, geometry_version)?;
+                    extent.clone_from(target);
+                    review
+                }
                 (
                     Definition::Revolve {
                         extent,
@@ -358,6 +385,14 @@ impl State {
             && self.target.kind == b.target.kind
             && self.participants == b.participants
             && match (&self.definition, &b.definition) {
+                (
+                    Definition::RevolvePlanes { stops: a },
+                    Definition::RevolvePlanes { stops: b },
+                ) => a.matches(b),
+                (
+                    Definition::RevolveLimit { extent: a },
+                    Definition::RevolveLimit { extent: b },
+                ) => a == b,
                 (
                     Definition::Revolve {
                         extent: a,

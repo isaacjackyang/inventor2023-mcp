@@ -283,7 +283,7 @@ impl Reconstruction {
                         .total_cmp(&b.height.value(mul(x, r)))
                 });
                 ensure!(active.len() % 2 == 0, "Odd number of trims at a station");
-                for ends in active.chunks_exact(2) {
+                for ends in active.as_chunks::<2>().0 {
                     area += self.band(
                         Band {
                             base,

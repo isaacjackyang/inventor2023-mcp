@@ -323,7 +323,7 @@ fn strips(windows: &[(Window, f64)], budget: &mut usize) -> Result<Vec<Window>> 
         boundary.retain(|t| t.2 != 0.);
         boundary.sort_by(|a, b| (a.0 + a.1).total_cmp(&(b.0 + b.1)));
         ensure!(boundary.len().is_multiple_of(2), "Unpaired profile edges");
-        for lines in boundary.chunks_exact(2) {
+        for lines in boundary.as_chunks::<2>().0 {
             let (l, r, enter) = lines[0];
             let (u, v, exit) = lines[1];
             ensure!(

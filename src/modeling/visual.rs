@@ -1,5 +1,6 @@
 //! CAD pixel comparison, optionally registered by integer shift or a subpixel similarity transform.
 mod registration;
+mod trace;
 use super::*;
 use automation::save_new;
 use references::hash;
@@ -9,6 +10,7 @@ use std::{
     io::{Cursor, Read},
     path::Path,
 };
+pub use trace::{VisualTrace, visual_trace};
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -255,6 +257,14 @@ fn mask(w: usize, h: usize, opt: Option<&VisualOptions>) -> Result<Vec<Mark>> {
     Ok(mark)
 }
 fn difference(a: &View, b: &View, opt: Option<&VisualOptions>) -> Result<(Value, Vec<u8>)> {
+    difference_with(a, b, opt, |_, _, _| Ok(()))
+}
+fn difference_with(
+    a: &View,
+    b: &View,
+    opt: Option<&VisualOptions>,
+    trace: impl FnOnce(&Registration, &[Mark], &mut Value) -> Result<()>,
+) -> Result<(Value, Vec<u8>)> {
     let (w, h) = (a.w, a.h);
     ensure!(
         (w, h) == (b.w, b.h),
@@ -314,6 +324,7 @@ fn difference(a: &View, b: &View, opt: Option<&VisualOptions>) -> Result<(Value,
         report["outside_pixels"] = json!(outside);
     }
     registration.annotate(a, b, &mark, opt, &mut report)?;
+    trace(&registration, &mark, &mut report)?;
     let (count, largest) = regions(&mut mark, w);
     report["region_count"] = json!(count);
     report["largest_regions"] = json!(largest);
@@ -335,7 +346,15 @@ fn report(
     options: Option<&VisualOptions>,
     dir: &Path,
 ) -> Result<(Value, Vec<u8>)> {
-    let (mut out, bytes) = difference(&a, &b, options)?;
+    let result = difference(&a, &b, options)?;
+    store_report(&a, &b, result, dir)
+}
+fn store_report(
+    a: &View,
+    b: &View,
+    (mut out, bytes): (Value, Vec<u8>),
+    dir: &Path,
+) -> Result<(Value, Vec<u8>)> {
     let overlay = dir.join("difference.png");
     save_new(&overlay, &bytes)?;
     out["overlay"] = json!({"path":overlay,"sha256":hash(&bytes)});

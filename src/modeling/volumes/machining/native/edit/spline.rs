@@ -4,9 +4,12 @@ use super::*;
 use crate::modeling::sketch_guard::{group, key};
 use crate::modeling::{NurbsOp, control::Polygon};
 use select::distance;
+mod fit;
+pub(super) use fit::{Fit, resolve_fits};
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Kind {
+    Fit,
     Fixed,
     Control,
 }
@@ -17,7 +20,13 @@ pub struct SplineEdit {
     segment: usize,
     /// Ordered operations. Point coordinates use assembly XYZ in mm.
     /// Control-point splines accept set_pole only.
+    #[serde(default)]
     edits: Vec<NurbsOp>,
+    /// For a fit spline, use all fit points in traversal order, including
+    /// the unchanged ends. Do not specify pole operations. Native solve
+    /// determines the interpolant and verifies endpoint tangent directions.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    fit_points_mm: Option<Vec<P3>>,
     /// Defaults to true. False permits different end tangents on a single segment.
     preserve_tangents: Option<bool>,
     /// Explicitly allow converting a weighted target to a nonrational spline
@@ -36,6 +45,7 @@ pub(super) fn preview(legs: &mut [Leg], changes: &[SplineEdit]) -> Result<Value>
     );
     let mut seen = BTreeSet::new();
     let mut rows = vec![];
+    let mut pending = false;
     let length = |legs: &[Leg]| legs.iter().map(|l| l.length_mm).sum::<f64>();
     let before = length(legs);
     for entry in changes {
@@ -49,15 +59,24 @@ pub(super) fn preview(legs: &mut [Leg], changes: &[SplineEdit]) -> Result<Value>
             .source
             .spline()
             .context("Select a fixed or control-point spline within an IAM sketch")?;
-        let shape = leg
-            .nurbs
-            .as_ref()
-            .context("Missing clamped spline data. Inspect the path in Inventor")?;
         let keep = entry.preserve_tangents.unwrap_or(true);
         ensure!(
             keep || n == 1,
             "Keep endpoint tangent directions at segment joints"
         );
+        if kind == Kind::Fit {
+            rows.push(fit::preview(leg, entry)?);
+            pending = true;
+            continue;
+        }
+        ensure!(
+            entry.fit_points_mm.is_none(),
+            "Fit points require a native fit spline"
+        );
+        let shape = leg
+            .nurbs
+            .as_ref()
+            .context("Missing clamped spline data. Inspect the path in Inventor")?;
         if kind == Kind::Control {
             ensure!(
                 entry
@@ -82,6 +101,11 @@ pub(super) fn preview(legs: &mut [Leg], changes: &[SplineEdit]) -> Result<Value>
         leg.length_mm = after;
     }
     let after = length(legs);
+    if pending {
+        return Ok(json!({"before_mm":before,"after_mm":null,"delta_mm":null,
+             "length_lower_bound_mm":after,"requires_native_fit":true,"segments":rows,
+             "requires_native_weights":rows.iter().any(|r| r["requires_native_weights"]==true)}));
+    }
     let needs_weights = rows
         .iter()
         .any(|row| row["requires_native_weights"] == true);
@@ -164,11 +188,7 @@ impl Job {
                 "Another dependent consumes {name}"
             );
         }
-        let mut shape = leg.nurbs.clone().context("Missing clamped NURBS")?;
         let reversed = node.flag("OpposedToSketchEntity")?;
-        if reversed {
-            shape.reverse();
-        }
         let ends = [e.obj("StartSketchPoint")?, e.obj("EndSketchPoint")?];
         let mut signature = json!({"curve":key(&e)?,"sketch":key(&s)?,"reversed":reversed,
           "ends":[key(&ends[0])?,key(&ends[1])?]});
@@ -177,6 +197,13 @@ impl Job {
             s.obj("DimensionConstraints")?.int("Count")? == 0,
             "Dimension-driven spline sketch"
         );
+        if kind == Kind::Fit {
+            return fit::prepare(x, e, s, leg, reversed, signature);
+        }
+        let mut shape = leg.nurbs.clone().context("Missing clamped NURBS")?;
+        if reversed {
+            shape.reverse();
+        }
         for co in group(&s, "GeometricConstraints")? {
             let ty = co.int("Type")?;
             match ty {
@@ -240,6 +267,7 @@ impl Job {
             Ok(target)
         };
         let action = match kind {
+            Kind::Fit => bail!("Fit spline requires native fit points"),
             Kind::Fixed => {
                 // Obtain the rigid sketch frame once, even for dense control nets.
                 let world = |p| xyz(&s.make("SketchToModelSpace", vec![x.p2(p)?.as_arg()])?);

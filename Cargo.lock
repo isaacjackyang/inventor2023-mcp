@@ -443,11 +443,13 @@ dependencies = [
 
 [[package]]
 name = "inventor2023-mcp"
-version = "0.10.2-dev.68"
+version = "0.10.2-dev.91"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
  "calamine",
+ "cfb",
+ "flate2",
  "png",
  "rmcp",
  "rust_xlsxwriter",

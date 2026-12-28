@@ -2,7 +2,9 @@
 //! order, native line direction and sweep traversal can all be different.
 use super::*;
 mod bend;
+mod clearance;
 mod drivers;
+mod joint;
 mod turn;
 
 fn edge(a: String, b: String) -> Result<(String, String)> {
@@ -21,6 +23,7 @@ struct Dimensions {
     spans: BTreeMap<(String, String), Distance>,
     radii: BTreeMap<String, Obj>,
     angles: BTreeMap<(String, String), Obj>,
+    radial: BTreeMap<String, Obj>,
     angle_links: BTreeSet<(String, String)>,
 }
 fn distances(s: &Obj, n: i32, arcs: i32) -> Result<Dimensions> {
@@ -33,6 +36,15 @@ fn distances(s: &Obj, n: i32, arcs: i32) -> Result<Dimensions> {
     let mut dimensions = Dimensions::default();
     for i in 1..=count {
         let d = dims.item(i)?;
+        if d.int("Type")? == 83906304 {
+            let dim = d.interface(Dispatch::ThreePointAngleDimConstraint)?;
+            let center = key(&dim.obj("PointTwo")?)?;
+            ensure!(
+                !dim.flag("Driven")? && dimensions.radial.insert(center, dim).is_none(),
+                "Require one driving angular dimension per arc center"
+            );
+            continue;
+        }
         if d.int("Type")? == 83906048 {
             let dim = d.interface(Dispatch::TwoLineAngleDimConstraint)?;
             let pair = edge(key(&dim.obj("LineOne")?)?, key(&dim.obj("LineTwo")?)?)?;
@@ -73,7 +85,7 @@ fn distances(s: &Obj, n: i32, arcs: i32) -> Result<Dimensions> {
         );
     }
     ensure!(
-        dimensions.angles.len() as i32 == count - n,
+        (dimensions.angles.len() + dimensions.radial.len()) as i32 == count - n,
         "Unexpected sweep driver count"
     );
     Ok(dimensions)
@@ -86,20 +98,20 @@ fn signed_leg(i: usize, old: [P2; 2], next: [P2; 2], mm: f64, target: f64) -> Re
     check_span(i, old[0], old[1], translated, mm, target)
 }
 
-// Include interior arc extrema and conservatively reject overlapping
-// boxes of non-neighbouring segments.
+// Check every non-neighbouring pair. Two non-orthogonal turns may put
+// separated legs in overlapping axis-aligned boxes.
 fn simple(points: &[P2], centers: &BTreeMap<usize, P2>) -> Result<()> {
-    let boxes = points
+    let spans = points
         .windows(2)
         .enumerate()
-        .map(|(i, p)| turn::bounds([p[0], p[1]], centers.get(&i).copied()))
-        .collect::<Vec<_>>();
-    for (i, ab) in boxes.iter().enumerate() {
-        for cd in boxes.iter().skip(i + 2) {
+        .map(|(i, p)| clearance::Span::new([p[0], p[1]], centers.get(&i).copied()))
+        .collect::<Result<Vec<_>>>()?;
+    let mut budget = 65_536;
+    for (i, ab) in spans.iter().enumerate() {
+        for cd in spans.iter().skip(i + 2) {
             ensure!(
-                (0..2).any(|k| ab[0][k].max(ab[1][k]) + EPS < cd[0][k].min(cd[1][k])
-                    || cd[0][k].max(cd[1][k]) + EPS < ab[0][k].min(ab[1][k])),
-                "Resized sweep centerline intersects itself"
+                ab.separated(*cd, &mut budget),
+                "Resized sweep centerline intersects itself or separation cannot be verified"
             );
         }
     }
@@ -184,17 +196,19 @@ fn length(x: &Ctx<'_>, d: &Obj) -> Result<Obj> {
     Ok(p)
 }
 
-pub(in crate::modeling::volumes::machining::native::edit::route::native) fn apply(
+// Inspection collects the native references for a deferred write. A guided
+// sweep must validate both chains and their combined history before touching
+// either sketch.
+pub(in crate::modeling::volumes::machining::native::edit::route::native) fn prepare(
     x: &Ctx<'_>,
     f: &Obj,
     path: &Obj,
     (legs, edits): (&[Leg], &[SegmentSize]),
     guard: &mut Value,
-    approved: Option<&Value>,
-) -> Result<bool> {
+) -> Result<Option<impl FnOnce() -> Result<()> + use<>>> {
     let n = legs.len() as i32;
     ensure!(
-        (2..=128).contains(&n) && path.int("Count")? == n,
+        (1..=128).contains(&n) && path.int("Count")? == n,
         "Invalid polyline length"
     );
     let first = path.item(1)?.obj("SketchEntity")?;
@@ -203,11 +217,11 @@ pub(in crate::modeling::volumes::machining::native::edit::route::native) fn appl
     if !legs[0].source.assembly_line() || axis_constraint(&first, bends, None)?.is_none() {
         // The ordinary free-point handler checks ALL lines and points,
         // rejecting a partially constrained path before moving anything.
-        return Ok(false);
+        return Ok(None);
     }
     let s = first.obj("Parent")?;
     let mut dimensions = distances(&s, n, arcs)?;
-    let k = dimensions.angles.len() as i32;
+    let k = (dimensions.angles.len() + dimensions.radial.len()) as i32;
     let name = legs[0].source.planar()?;
     check_sketch(&s, &f.obj("Profile")?.obj("Parent")?, f, name)?;
     ensure!(
@@ -263,7 +277,7 @@ pub(in crate::modeling::volumes::machining::native::edit::route::native) fn appl
         vertices.push(Vertex::new(x, b, &entity, leg.to_mm, false)?);
         let spec = targets.get(&at).copied();
         let (dim, target, mut segment) = if leg.source.assembly_arc() {
-            let (dim, radius, row, center, turn) = bend::inspect(
+            let (dim, radius, mut row, mut center, turn) = bend::inspect(
                 x,
                 path,
                 legs,
@@ -273,9 +287,26 @@ pub(in crate::modeling::volumes::machining::native::edit::route::native) fn appl
                 spec.and_then(|e| e.angle_deg),
             )?;
             if let Some(turn) = turn {
+                // All three point incidences must be present on this exact
+                // dimension. A shared tangent vertex can belong to two turns.
+                if let Some(d) = &turn.radial {
+                    for v in &mut vertices[i..=i + 1] {
+                        v.alignments.push(d.clone());
+                    }
+                    center.alignments.push(d.clone());
+                }
                 turns.insert(i, turn);
             }
             arc_positions.insert(i, xy_mm(&center.target)?);
+            // The shared radial alignment fixes the *incoming* quarter
+            // bend. The outgoing bend may have its own central angle.
+            if legs[i - 1].source.assembly_arc() && !turns.contains_key(&(i - 1)) {
+                row["joint_alignment"] = joint::inspect(
+                    centers.last_mut().context("Missing preceding bend")?,
+                    &mut vertices[i],
+                    &mut center,
+                )?;
+            }
             centers.push(center);
             dims.push(None);
             ensure!(
@@ -345,9 +376,18 @@ pub(in crate::modeling::volumes::machining::native::edit::route::native) fn appl
         dimensions.spans.is_empty()
             && dimensions.radii.is_empty()
             && dimensions.angles.is_empty()
+            && dimensions.radial.is_empty()
             && dimensions.angle_links.is_empty(),
         "Unexpected sweep dimensions"
     );
+    for center in &mut centers {
+        center.check(None)?;
+        // Arc centers have a center incidence, not an AttachedEntity.
+        ensure!(
+            center.ground.is_none() && center.point.obj("AttachedEntities")?.int("Count")? == 0,
+            "Shared or fixed sweep arc center"
+        );
+    }
     let solution = drives.prepare()?;
     let mut keys = Vec::new();
     let mut points = Vec::new();
@@ -369,9 +409,16 @@ pub(in crate::modeling::volumes::machining::native::edit::route::native) fn appl
         .as_ref()
         .context("Missing ground")?
         .interface(Dispatch::GroundConstraint)?;
-    guard["path"] = json!({"mode":if bends {"driving_bend"} else {"driving_chain"},"scope":live::user_length_scope(x.c)?,
+    let mode = if n == 1 {
+        "driving_rail"
+    } else if bends {
+        "driving_bend"
+    } else {
+        "driving_chain"
+    };
+    *guard = json!({"mode":mode,"scope":live::user_length_scope(x.c)?,
         "sketch_key":key(&s)?,"ground_key":key(&ground)?,"vertex_keys":keys,"segments":segments});
-    if live::authorize_route(approved, guard)? {
+    Ok(Some(move || {
         for (p, mm, edited) in &parameters {
             if *edited {
                 p.set("Expression", format!("{mm} mm").as_str())?;
@@ -400,8 +447,8 @@ pub(in crate::modeling::volumes::machining::native::edit::route::native) fn appl
         for v in vertices.into_iter().chain(centers) {
             ensure!(v.reached()?, "Solver moved the reviewed joint");
         }
-    }
-    Ok(true)
+        Ok(())
+    }))
 }
 
 #[cfg(test)]
@@ -481,7 +528,20 @@ mod tests {
         assert_eq!(independent_goal("U", expression, 0.3, false, 0.1)?, 0.1);
         assert!(independent_goal("U", expression, 0.31, false, 0.1).is_err());
         assert!(independent_goal("U", expression, 0.2, true, 0.1).is_err());
-        for wrong in ["V + 4 mm", "U + V", "U / 0 ul", "U", "U * U / 1 mm"] {
+        let squared = "U * U / 1 mm";
+        let root = independent_goal("U", squared, 10., true, 4.)?;
+        assert!((root - 10_f64.sqrt()).abs() < 1e-12);
+        assert_eq!(independent_goal("U", squared, 16., false, 4.)?, 4.);
+        assert!(independent_goal("U", squared, 10., false, 4.).is_err());
+        for wrong in [
+            "V + 4 mm",
+            "U + V",
+            "U / 0 ul",
+            "U",
+            "U * U / 0 mm",
+            "U * U / 1 ul",
+            "U * U / U",
+        ] {
             assert!(
                 independent_goal("U", wrong, 10., true, 4.).is_err(),
                 "{wrong}"

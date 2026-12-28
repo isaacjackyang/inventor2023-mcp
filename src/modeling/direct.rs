@@ -364,6 +364,54 @@ impl StepImport {
                 1
             },
         )?;
+        // With ReferenceModel=false the 2023 translator can return Nothing and
+        // append one healthy non-parametric base feature per imported solid.
+        if self.linked == Some(false) {
+            let bases = x.features()?.obj("NonParametricBaseFeatures")?;
+            let before = bases.int("Count")?;
+            let old_imports = coll.int("Count")?;
+            let old_refs = x.d.obj("ReferencedDocuments")?.int("Count")?;
+            ensure!(
+                active(x.a)?.same(x.d)?,
+                "STEP importer requires the target IPT to be active"
+            );
+            coll.call("Add", vec![base.as_arg()])?;
+            isolation::files::update(x.d)?;
+            let after = bases.int("Count")?;
+            ensure!(
+                x.d.obj("ReferencedDocuments")?.int("Count")? == old_refs,
+                "Unexpected STEP link"
+            );
+            if coll.int("Count")? == old_imports {
+                ensure!(after > before, "No STEP base features were created");
+                let mut names = Vec::new();
+                for i in before + 1..=after {
+                    let f = bases.item(i)?;
+                    ensure!(
+                        f.int("HealthStatus")? == 11778,
+                        "Unhealthy imported STEP body"
+                    );
+                    names.push(f.text("Name")?);
+                }
+                return Ok(
+                    json!({"name":names[0],"health":11778,"linked":false,"base_features":names}),
+                );
+            }
+            ensure!(
+                coll.int("Count")? == old_imports + 1,
+                "Unexpected import count"
+            );
+            let imported = coll.item(old_imports + 1)?;
+            ensure!(
+                !imported.flag("LinkedToFile")? && imported.int("HealthStatus")? == 11778,
+                "Expected a healthy, unlinked STEP import"
+            );
+            return Ok(json!({"name":imported.text("Name")?,"health":11778,"linked":false}));
+        }
+        ensure!(
+            active(x.a)?.same(x.d)?,
+            "STEP importer requires the target IPT to be active"
+        );
         let imported = coll.make("Add", vec![base.as_arg()])?;
         let health = imported.int("HealthStatus")?;
         ensure!(

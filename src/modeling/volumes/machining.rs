@@ -23,6 +23,7 @@ pub use native::edit::{
     assembly_hole_group_sync_trial, assembly_hole_groups, assembly_hole_groups_plan,
     assembly_hole_groups_trial,
 };
+pub(in crate::modeling) use native::edit::{linked_plastic_length, linked_plastic_value};
 pub use native::finish::*;
 pub use native::pattern_edit::{
     GuidePath, HoleClearance, LocatorPlan, PathFrames, PatternEdit, PatternReview,
@@ -52,12 +53,26 @@ pub use plane::{AssemblyCutPlanes, assembly_cut_planes};
 
 request!(AssemblyCutPlan {
     source: AssemblySource,
-    cut: Machining
+    cut: Machining,
+    /// Replay a previous proxy_binding for this active IAM spatial sweep. Reject changes to the cut, ordered source curves, owners or guide. Does not enable unsupported native sweeps.
+    expected_proxy_binding: Option<String>,
+    /// Pass the previous proxy_refresh_key with its original cut to reread changed source poles from the same native curves. Replans only. Cannot combine with expected_proxy_binding.
+    refresh_proxy_key: Option<String>
 });
 request!(AssemblyCut {
     document_id: String,
     cut: Machining,
-    fingerprint: String
+    fingerprint: String,
+    /// For assembly_cut_trial and assembly_cut only. Explicitly create only the native section sketch for a fully bound spatial path. Requires an isolated trial. No cut, selection or dialog.
+    prepare_spatial_profile:Option<SpatialPreparation>
+});
+request!(SpatialPreparation {
+    /// Exact new native section sketch name.
+    sketch_name: String,
+    /// Current proxy_binding from assembly_cut_plan, including any independent guide.
+    expected_proxy_binding: String,
+    /// Must be true. A section does not remove material or create a sweep.
+    confirm_profile_only: bool
 });
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -104,6 +119,9 @@ enum Footprint {
         /// One native IAM sweep per leg, in a single transaction. Unguided, no pattern. Participants are determined independently for each stage.
         #[serde(skip_serializing_if = "Option::is_none")]
         split_features: Option<bool>,
+        /// Use existing IAM sketch curves for the exact path and optional guide. Copy source and reference_hash from assembly_cut_curves for each segment. No new route sketches, split, approximation, occurrence proxy or pattern.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        iam_sources: Option<Box<travel::spatial::IamSources>>,
         /// Explicit centerline error limit for a G1 arc approximation of an unguided bezier_3d chain. Requires split_features. Not a volume or surface tolerance.
         #[serde(skip_serializing_if = "Option::is_none")]
         biarc_tolerance_mm: Option<f64>,
@@ -402,6 +420,7 @@ impl Machining {
                 segments,
                 guide,
                 split_features,
+                iam_sources,
                 biarc_tolerance_mm,
             } => {
                 let split = split_features.unwrap_or(false);
@@ -417,6 +436,18 @@ impl Machining {
                     travel::spatial::prepare(sections, path, guide.as_ref(), &frame, &copies, chord)
                 };
                 let (mut shape, mut motion) = prepare(segments)?;
+                if let Some(bindings) = iam_sources {
+                    ensure!(
+                        !split && self.pattern.is_none(),
+                        "Use an exact, unpatterned single IAM sweep with iam_sources"
+                    );
+                    motion
+                        .spatial
+                        .as_mut()
+                        .context("Missing spatial sweep")?
+                        .bind(bindings)?;
+                    motion.report["iam_sources"] = json!(bindings);
+                }
                 let fitted;
                 let mut actual = segments.as_slice();
                 if let Some(tol) = biarc_tolerance_mm {
@@ -1053,6 +1084,13 @@ fn preview(c: &Obj, p: &Machining, active_id: Option<&str>) -> Result<Preview> {
         report["uncertain_stages"] = json!(stage_uncertain);
     }
     native::bindings(c, &tool, active_id.is_some(), &mut report);
+    if active_id.is_some()
+        && !report["ordered_proxy_chains"].is_null()
+        && let Ok(id) = c.obj("Document").and_then(|doc| doc.text("InternalName"))
+        && let Some(binding) = proxy_binding(&id, &report)?
+    {
+        report["proxy_binding"] = json!(binding);
+    }
     tool.pipe_report(&mut report);
     if p.pattern.is_some() {
         let mut info = tool.copies.report(&tool, &p.profile);
@@ -1083,7 +1121,88 @@ fn preview(c: &Obj, p: &Machining, active_id: Option<&str>) -> Result<Preview> {
     })
 }
 
+// A chain proof alone does not certify that every requested spatial span
+// was bound. Require complete ordered coverage, including any guide and
+// any source used to compute a biarc approximation. Exclude session IDs.
+fn proxy_binding(assembly: &str, report: &Value) -> Result<Option<String>> {
+    let (Some(chains), Some(checks)) = (
+        report["ordered_proxy_chains"].as_object(),
+        report["space_bindings"].as_array(),
+    ) else {
+        return Ok(None);
+    };
+    if assembly.is_empty() || checks.is_empty() || report["cut"].is_null() {
+        return Ok(None);
+    }
+    let mut rows = checks.iter();
+    for role in ["path", "guide", "source"] {
+        let Some(chain) = chains.get(role) else {
+            continue;
+        };
+        let (Some(keys), Some(owners)) = (
+            chain["source_keys"].as_array(),
+            chain["owner_keys"].as_array(),
+        ) else {
+            return Ok(None);
+        };
+        if chain["verified"] != true
+            || keys.is_empty()
+            || chain["spans"] != keys.len()
+            || owners.len() != keys.len()
+            || owners.iter().any(|owner| !owner.is_string())
+        {
+            return Ok(None);
+        }
+        for key in keys {
+            let Some(row) = rows.next() else {
+                return Ok(None);
+            };
+            let check = &row["check"];
+            if check["verified"] != true
+                || check["path_verified"] != true
+                || !key.is_string()
+                || check["key"] != *key
+            {
+                return Ok(None);
+            }
+        }
+    }
+    if rows.next().is_some() {
+        return Ok(None);
+    }
+    Ok(Some(references::hash(&serde_json::to_vec(&(
+        "assembly-proxy-binding-v1",
+        assembly,
+        &report["cut"],
+        chains,
+        checks,
+    ))?)))
+}
+
 pub fn assembly_cut_plan(p: AssemblyCutPlan) -> Result<Value> {
+    ensure!(
+        p.expected_proxy_binding.is_none() || p.refresh_proxy_key.is_none(),
+        "Use either expected_proxy_binding or refresh_proxy_key"
+    );
+    if let Some(expected) = p
+        .expected_proxy_binding
+        .as_ref()
+        .or(p.refresh_proxy_key.as_ref())
+    {
+        ensure!(
+            expected.len() == 64
+                && expected
+                    .bytes()
+                    .all(|v| v.is_ascii_digit() || (b'a'..=b'f').contains(&v)),
+            "expected_proxy_binding or refresh_proxy_key requires 64 lowercase hexadecimal characters"
+        );
+        ensure!(
+            p.source.document_id.is_some()
+                && p.source.path.is_none()
+                && matches!(&p.cut.profile, Footprint::SpatialSweep { .. }),
+            "expected_proxy_binding or refresh_proxy_key requires an active IAM spatial sweep with source.document_id"
+        );
+    }
     if let Some(key) = &p.source.document_id {
         let d = target(&connect()?, key, &[ASSEMBLY])?;
         ensure!(
@@ -1091,8 +1210,20 @@ pub fn assembly_cut_plan(p: AssemblyCutPlan) -> Result<Value> {
             "Update the assembly before preview"
         );
     }
-    p.source
-        .read(|c| Ok(preview(c, &p.cut, p.source.document_id.as_deref())?.report))
+    p.source.read(|c| {
+        let active = p.source.document_id.as_deref();
+        if let Some(key) = &p.refresh_proxy_key {
+            return native::refresh::update(c, p.cut, key, active);
+        }
+        let mut plan = preview(c, &p.cut, active)?;
+        native::refresh::offer(c, &p.cut, &mut plan);
+        let report = plan.report;
+        if let Some(expected) = &p.expected_proxy_binding {
+            ensure!(report["proxy_binding"].as_str() == Some(expected.as_str()),
+                "Stale or unverified proxy binding. Review a fresh assembly_cut_plan without expected_proxy_binding");
+        }
+        Ok(report)
+    })
 }
 
 #[cfg(test)]
@@ -1113,6 +1244,45 @@ mod tests {
             profile,
             chord_mm: None,
         }
+    }
+    #[test]
+    fn proxy_replay_needs_full_ordered_proof() {
+        let mut report = json!({
+            "cut":{"profile":{"guide":"scale"}},
+            "ordered_proxy_chains":{
+                "path":{"verified":true,"spans":2,"source_keys":["a","b"],"owner_keys":["1","1"]},
+                "guide":{"verified":true,"spans":1,"source_keys":["r"],"owner_keys":["2"]}
+            },
+            "space_bindings":(["a","b","r"].map(|key|json!({"check":{"verified":true,"path_verified":true,"key":key}})))
+        });
+        let token = |r: &Value| proxy_binding("iam", r).unwrap();
+        let original = token(&report).unwrap();
+        report["document_id"] = json!("reopened");
+        assert_eq!(token(&report).unwrap(), original);
+        assert_ne!(proxy_binding("new", &report).unwrap().unwrap(), original);
+        for (path, value) in [
+            ("/cut/profile/guide", json!("twist")),
+            ("/ordered_proxy_chains/guide/owner_keys/0", json!("3")),
+        ] {
+            let mut changed = report.clone();
+            *changed.pointer_mut(path).unwrap() = value;
+            assert_ne!(token(&changed).unwrap(), original);
+        }
+        for (path, value) in [
+            ("/ordered_proxy_chains/path/source_keys", json!(["b", "a"])),
+            ("/ordered_proxy_chains/guide/verified", json!(false)),
+            ("/ordered_proxy_chains/guide/owner_keys/0", Value::Null),
+            ("/space_bindings/1/check/path_verified", json!(false)),
+        ] {
+            let mut bad = report.clone();
+            *bad.pointer_mut(path).unwrap() = value;
+            assert!(token(&bad).is_none());
+        }
+        report["ordered_proxy_chains"]
+            .as_object_mut()
+            .unwrap()
+            .remove("guide");
+        assert!(token(&report).is_none());
     }
     fn drill() -> Footprint {
         Footprint::Drill {

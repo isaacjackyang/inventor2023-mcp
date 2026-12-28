@@ -1,6 +1,7 @@
 //! Split intersecting triangles into convex cells. Keep only cells across
 //! which oriented material occupancy changes. Reject an ambiguous or open result.
 use super::*;
+mod review;
 
 fn bisect(cells: &mut Vec<Vec<P3>>, p: P3, n: P3) -> Result<()> {
     let signed = |q: P3| dot(sub(q, p), n);
@@ -33,7 +34,7 @@ fn bisect(cells: &mut Vec<Vec<P3>>, p: P3, n: P3) -> Result<()> {
     *cells = next;
     Ok(())
 }
-fn material(t: &[Facet], p: P3, sign: f64) -> Result<bool> {
+fn winding(t: &[Facet], p: P3, sign: f64) -> Result<i32> {
     let mut angle = 0.;
     for tri in t {
         let [a, b, c] = tri.map(|q| sub(q, p));
@@ -53,7 +54,7 @@ fn material(t: &[Facet], p: P3, sign: f64) -> Result<bool> {
         w.round() >= 0.,
         "Negative winding. Check individual shell orientations"
     );
-    Ok(w > 0.5)
+    Ok(w.round() as i32)
 }
 fn stitch(faces: Vec<Vec<P3>>) -> Result<Mesh> {
     let mut v = vec![];
@@ -121,7 +122,11 @@ fn stitch(faces: Vec<Vec<P3>>) -> Result<Mesh> {
         .context("Residual contact after splitting")?;
     Ok(m)
 }
-pub(super) fn extract(t: &[Facet], split: &[Vec<usize>]) -> Result<Mesh> {
+pub(super) fn extract(
+    t: &[Facet],
+    split: &[Vec<usize>],
+    caps: Option<&[usize]>,
+) -> Result<(Mesh, Option<Value>)> {
     ensure!(
         t.len() <= 2048,
         "Use at most 2048 facets for winding repair"
@@ -133,6 +138,9 @@ pub(super) fn extract(t: &[Facet], split: &[Vec<usize>]) -> Result<Mesh> {
         .sum::<f64>();
     ensure!(signed.abs() > 6e-8, "Undefined material orientation");
     let mut faces = vec![];
+    let mut review = caps
+        .map(|owners| review::Review::new(t, owners))
+        .transpose()?;
     let mut cost = 0;
     for (i, &tri) in t.iter().enumerate() {
         let n = unit(normal(tri));
@@ -141,6 +149,15 @@ pub(super) fn extract(t: &[Facet], split: &[Vec<usize>]) -> Result<Mesh> {
             let other = t[j];
             let m = unit(normal(other));
             if norm(cross(n, m)) < 1e-10 {
+                // A shallow transverse cut across a long facet can have a
+                // significant height even at a tiny angle. Splitting only
+                // along the projected triangle edges would miss that cut.
+                ensure!(
+                    review::same_plane(tri, n, other, m),
+                    "Unresolved near-parallel intersection on facets {} and {}",
+                    i + 1,
+                    j + 1
+                );
                 for (a, b) in sides(other) {
                     bisect(&mut cells, a, unit(cross(n, sub(b, a))))?;
                 }
@@ -158,13 +175,31 @@ pub(super) fn extract(t: &[Facet], split: &[Vec<usize>]) -> Result<Mesh> {
                 .map(|(&a, &b)| distance(center, project(center, a, b)))
                 .fold(f64::INFINITY, f64::min);
             ensure!(room > 8. * EPS, "Narrow cell below repair tolerance");
-            let sample = |h: f64| material(t, add(center, mul(n, h)), signed.signum());
-            let h = (room * 0.01).clamp(2. * EPS, 16. * EPS);
-            let (plus, minus) = (sample(h)?, sample(-h)?);
-            ensure!(
-                plus == sample(h / 2.)? && minus == sample(-h / 2.)?,
-                "Unstable occupancy across a sliver"
-            );
+            let sample = |h: f64| winding(t, add(center, mul(n, h)), signed.signum());
+            let mut h = (room * 0.01).clamp(2. * EPS, 16. * EPS);
+            let multiplicity = if let Some(r) = &review {
+                r.clearance(i, center, &mut h)?
+            } else {
+                1
+            };
+            let (outside, inside) = (sample(h)?, sample(-h)?);
+            if let Some(r) = &mut review {
+                ensure!(
+                    outside == sample(h / 2.)?
+                        && inside == sample(-h / 2.)?
+                        && inside - outside == multiplicity,
+                    "Unstable or inconsistent winding jump on facet {}",
+                    i + 1
+                );
+                r.record(i, &cell, outside, inside)?;
+            } else {
+                ensure!(
+                    (outside > 0) == (sample(h / 2.)? > 0)
+                        && (inside > 0) == (sample(-h / 2.)? > 0),
+                    "Unstable occupancy across a sliver"
+                );
+            }
+            let (plus, minus) = (outside > 0, inside > 0);
             if plus == minus {
                 continue;
             }
@@ -174,7 +209,9 @@ pub(super) fn extract(t: &[Facet], split: &[Vec<usize>]) -> Result<Mesh> {
             faces.push(cell);
         }
     }
-    stitch(faces)
+    let mesh = stitch(faces)?;
+    let evidence = review.map(|r| r.finish(&mesh)).transpose()?;
+    Ok((mesh, evidence))
 }
 #[cfg(test)]
 mod tests {

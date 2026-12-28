@@ -20,7 +20,7 @@ pub(super) fn digest(mut reader: impl Read) -> Result<[u8; 32]> {
 
 // Use a sibling to preserve project-relative references. Never save, replace,
 // or clear the Dirty flag on the source document.
-fn duplicate(path: &Path, suffix: &str) -> Result<(tempfile::TempPath, [u8; 32])> {
+pub(super) fn duplicate(path: &Path, suffix: &str) -> Result<(tempfile::TempPath, [u8; 32])> {
     ensure!(
         path.is_absolute()
             && path
@@ -49,7 +49,7 @@ fn duplicate(path: &Path, suffix: &str) -> Result<(tempfile::TempPath, [u8; 32])
     Ok((tmp, hash))
 }
 
-#[derive(PartialEq)]
+#[derive(PartialEq, serde::Serialize)]
 pub(super) struct History {
     committed: Vec<i32>,
     undone: Vec<i32>,

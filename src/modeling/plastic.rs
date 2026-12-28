@@ -3,6 +3,8 @@
 use super::*;
 use serde::Serialize;
 use std::collections::BTreeMap;
+mod curved;
+mod mount;
 mod native;
 mod polygon;
 mod rest;
@@ -17,7 +19,10 @@ request!(
     Plastic {
         /// ASCII parameter prefix, e.g. Enclosure. Up to 32 characters.
         name: String,
-        shape: PlasticShape
+        shape: PlasticShape,
+        /// Optional fixed local datum on an existing solid, for projected grilles and two-tier rests.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        mount: Option<Box<mount::SurfaceMount>>
     }
 );
 request!(PlasticBuild{document_id:Option<String>,geometry_version:Option<String>,input:Plastic});
@@ -85,6 +90,31 @@ pub enum PlasticShape {
         bore_depth_mm: Option<f64>,
         rise_mm: f64,
         ribs: Option<Ribs>,
+    },
+    /// Quarter cylinder in XY, axis Z. Each window is bounded by radial planes,
+    /// the inner and outer cylinders and constant Z levels. Arc widths use degrees.
+    CylindricalGrill {
+        inner_radius_mm: f64,
+        thickness_mm: f64,
+        height_mm: f64,
+        columns: u32,
+        rows: u32,
+        window_deg: f64,
+        window_height_mm: f64,
+        web_deg: f64,
+        web_height_mm: f64,
+    },
+    /// Two coaxial circular tiers. Diameters are measured at each tier's root.
+    /// Positive draft narrows upward. Both draft fields are required (zero is valid).
+    CircularRest {
+        panel: Panel,
+        center_mm: P2,
+        foot_diameter_mm: f64,
+        seat_diameter_mm: f64,
+        foot_rise_mm: f64,
+        seat_rise_mm: f64,
+        foot_draft_deg: f64,
+        seat_draft_deg: f64,
     },
     /// Regular rectangular through-windows. At most 64 cells.
     Grill {
@@ -157,6 +187,18 @@ pub enum PlasticShape {
         gap_mm: f64,
         keeper_mm: f64,
     },
+    /// Mounted only. Two nested, head-to-tail closed rational spline loops in local XY. The top tier is contained by the foot.
+    NurbsRest {
+        foot: Vec<mount::MountCurve>,
+        seat: Vec<mount::MountCurve>,
+        foot_rise_mm: f64,
+        seat_rise_mm: f64,
+    },
+    /// Mounted only. A reference frame and 1..31 disjoint interior windows. Each loop consists of ordered, head-to-tail rational splines. Only the windows are cut.
+    NurbsGrill {
+        boundary: Vec<mount::MountCurve>,
+        openings: Vec<Vec<mount::MountCurve>>,
+    },
 }
 
 #[derive(Clone, Serialize)]
@@ -221,6 +263,7 @@ impl Quarter {
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Outline {
     Rounded { corners: Box<[Quarter; 4]> },
+    Sector { profile: Box<curved::Sector> },
     Polygon { points: Vec<[D; 2]> },
     Circle { center: [D; 2], diameter: D },
 }
@@ -246,12 +289,14 @@ impl Outline {
     fn count(&self) -> usize {
         match self {
             Self::Rounded { .. } => 28,
+            Self::Sector { .. } => 14,
             Self::Polygon { points } => 2 * points.len(),
             Self::Circle { .. } => 3,
         }
     }
     fn numeric(&self) -> Vec<Value> {
         vec![match self {
+            Self::Sector { profile } => return profile.numeric(),
             Self::Rounded { corners } => {
                 let point = |a: &[D; 2]| a.each_ref().map(|d| d.mm);
                 let mut entities = Vec::with_capacity(8);
@@ -348,6 +393,13 @@ impl Plan {
 }
 impl Plastic {
     fn plan(&self) -> Result<Plan> {
+        ensure!(
+            self.mount.is_none(),
+            "Use plastic_plan or inventor_plastic for mounted profiles"
+        );
+        self.nominal()
+    }
+    fn check_name(&self) -> Result<()> {
         let name = &self.name;
         ensure!(
             name.len() <= 32
@@ -355,6 +407,11 @@ impl Plastic {
                 && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'),
             "Use an ASCII letter followed by up to 31 letters, digits or underscores"
         );
+        Ok(())
+    }
+    fn nominal(&self) -> Result<Plan> {
+        self.check_name()?;
+        let name = &self.name;
         let mut p = Plan {
             prefix: name.clone(),
             parameters_mm: BTreeMap::new(),
@@ -379,13 +436,22 @@ impl Plastic {
         Ok(p)
     }
     pub(super) fn validate(&self, s: &mut check::Symbols) -> Result<()> {
+        if let Some(m) = &self.mount {
+            return m.plan(self)?.symbols(s);
+        }
         self.plan()?.symbols(s)
     }
     pub(super) fn execute(&self, x: &Ctx<'_>) -> Result<Value> {
+        if let Some(m) = &self.mount {
+            return m.plan(self)?.execute(x);
+        }
         self.plan()?.build(x)
     }
 }
 pub fn plastic_plan(input: Plastic) -> Result<Value> {
+    if let Some(m) = &input.mount {
+        return Ok(m.plan(&input)?.preview(&input));
+    }
     let p = input.plan()?;
     let snapshot = p.snapshot()?;
     Ok(
@@ -395,8 +461,12 @@ pub fn plastic_plan(input: Plastic) -> Result<Value> {
 impl Job {
     pub fn plastic(b: PlasticBuild) -> Self {
         Self {
-            key: b.document_id,
-            version: b.geometry_version,
+            key: b
+                .document_id
+                .or_else(|| b.input.mount.as_ref().map(|m| m.document_id.clone())),
+            version: b
+                .geometry_version
+                .or_else(|| b.input.mount.as_ref().map(|m| m.geometry_version.clone())),
             steps: vec![Step::Plastic(b.input)],
         }
     }

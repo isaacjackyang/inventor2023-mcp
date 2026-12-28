@@ -429,10 +429,14 @@ pub(super) fn build(a: &Obj, report: Value) -> Result<Value> {
                 b.flag("IsSolid")? && b.obj("FaceShells")?.int("Count")? == 1,
                 "Expected one closed solid"
             );
-            let precise = report["model"]["radial_drills"].is_array()
+            let drilled =
+                report["model"]["radial_drills"].is_array() || report["method"] == "machined";
+            let precise = drilled
                 || report["method"] == "rounded"
                 || report["model"]["oblique_edges"].is_number();
-            let volume = if precise {
+            let volume = if drilled {
+                super::radial::drilled_volume_cm3(&b)?
+            } else if precise {
                 b.precise_volume_cm3()?
             } else {
                 b.volume_cm3()?

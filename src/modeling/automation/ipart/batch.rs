@@ -24,7 +24,12 @@ fn regular(path: &Path, limit: u64) -> Result<()> {
 }
 
 // A failed or incomplete job cannot be retried by pretending its output is new.
-fn state(job: &Path, path: &Path, token: &str) -> Result<Option<String>> {
+pub(super) fn state(
+    job: &Path,
+    path: &Path,
+    token: &str,
+    check_output: impl FnOnce(&Value) -> Result<()>,
+) -> Result<Option<String>> {
     safe_parent(job)?;
     if absent(job)? {
         ensure!(
@@ -53,6 +58,7 @@ fn state(job: &Path, path: &Path, token: &str) -> Result<Option<String>> {
         output["path"] == json!(path) && output["linked"] == true && output["health"] == 11778,
         "Unexpected member receipt"
     );
+    check_output(output)?;
     regular(path, u64::MAX)?;
     let sha = inputs::digest(path.to_str().context("Member path")?)?;
     ensure!(output["sha256"] == sha, "Member changed since creation");
@@ -100,7 +106,7 @@ fn plan(root: &Path, reviews: &[IPartReview]) -> Result<Value> {
         let token = fingerprint(r, &path)?;
         let mut m = json!({"item":i+1,"row":s.index,"member":s.member,"path":path,
             "request_id":r.request_id,"fingerprint":token,"ordered_custom_values":values,"native_defaults":values.is_empty()});
-        match state(&job, &path, &token) {
+        match state(&job, &path, &token, |_| Ok(())) {
             Ok(None) => {
                 m["state"] = json!("ready");
                 ready += 1;

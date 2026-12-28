@@ -66,7 +66,7 @@ pub(super) fn angle_literal(expression: &str) -> Option<f64> {
 /// Inventor 2023 reports the creation side on both extents of an asymmetric
 /// two-direction revolution (Revolution1 made by PartRevolveCmd: 20993 and
 /// 20993). ExtentTwo always sweeps the other way, so derive its direction.
-fn native_second(first: i32, reported: i32) -> Result<i32> {
+pub(super) fn native_second(first: i32, reported: i32) -> Result<i32> {
     let opposite = match first {
         20993 => 20994,
         20994 => 20993,

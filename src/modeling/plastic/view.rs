@@ -93,8 +93,8 @@ fn cap(mesh: &mut Mesh, outer: &[P3], inner: &[P3], color: [u8; 3]) -> Result<()
             .filter(|e| e.a[0] < x && x < e.b[0])
             .collect::<Vec<_>>();
         cuts.sort_by(|a, b| a.y(x).total_cmp(&b.y(x)));
-        let mut pairs = cuts.chunks_exact(2);
-        for p in &mut pairs {
+        let (pairs, remainder) = cuts.as_chunks::<2>();
+        for p in pairs {
             let (a, b) = (p[0], p[1]);
             mesh.quad(
                 [
@@ -106,11 +106,71 @@ fn cap(mesh: &mut Mesh, outer: &[P3], inner: &[P3], color: [u8; 3]) -> Result<()
                 color,
             );
         }
-        ensure!(pairs.remainder().is_empty(), "Unpaired shoulder boundary");
+        ensure!(remainder.is_empty(), "Unpaired shoulder boundary");
     }
     Ok(())
 }
+fn draw_shell(p: &Plan, mesh: &mut Mesh, color: [u8; 3]) -> Result<f64> {
+    let [Outline::Sector { profile: wall }] = p.pads[0].outlines.as_slice() else {
+        bail!("Missing wall")
+    };
+    let [ri, ro] = [wall.inner_radius_mm, wall.outer_radius_mm];
+    let mut volume = 0.;
+    // Split at every window boundary before tessellation. No chord can
+    // bridge an opening, even one narrower than the angular sample spacing.
+    let mut strip = |start: f64, end: f64, lo: f64, hi: f64| {
+        let n = ((end - start) * 192. / 360.).ceil().max(1.) as usize;
+        let delta = (end - start).to_radians() / n as f64;
+        let at = |index: usize, r: f64| {
+            let (s, c) = (start.to_radians() + index as f64 * delta).sin_cos();
+            [r * c, r * s]
+        };
+        for i in 0..n {
+            let corners = [at(i, ri), at(i, ro), at(i + 1, ro), at(i + 1, ri)];
+            let a = corners.map(|[x, y]| [x, y, lo]);
+            let b = corners.map(|[x, y]| [x, y, hi]);
+            mesh.quad(b, color);
+            mesh.quad([a[3], a[2], a[1], a[0]], color);
+            for k in 0..4 {
+                let j = (k + 1) % 4;
+                mesh.quad([a[k], a[j], b[j], b[k]], color);
+            }
+            volume += 0.5 * (hi - lo) * (ro - ri) * (ro + ri) * delta.sin();
+        }
+    };
+    let mut z = 0.;
+    for pad in &p.pads[1..] {
+        let bottom = pad
+            .station
+            .as_ref()
+            .context("Missing window datum")?
+            .base_z
+            .mm;
+        let top = bottom + pad.depth.mm;
+        strip(0., 90., z, bottom);
+        let mut edge = 0.;
+        for outline in &pad.outlines {
+            let Outline::Sector { profile } = outline else {
+                bail!("Missing angular cut")
+            };
+            strip(edge, profile.start_deg, bottom, top);
+            edge = profile.end_deg;
+        }
+        strip(edge, 90., bottom, top);
+        z = top;
+    }
+    strip(0., 90., z, p.size_mm[2]);
+    ensure!(
+        (volume - p.volume_mm3).abs() < p.volume_mm3 * 2e-4,
+        "Cylindrical display volume mismatch"
+    );
+    mesh.volume += volume;
+    Ok(volume)
+}
 fn draw(p: &Plan, mesh: &mut Mesh, color: [u8; 3]) -> Result<f64> {
+    if p.cylindrical() {
+        return draw_shell(p, mesh, color);
+    }
     if let Some(tiers) = p.rest_rings()? {
         let start = mesh.data.pts.len();
         let base = &tiers[0].0;
@@ -129,11 +189,20 @@ fn draw(p: &Plan, mesh: &mut Mesh, color: [u8; 3]) -> Result<f64> {
         }
         // Integrate the displayed shell independently, including both shoulders.
         let volume: f64 = mesh.data.pts[start..]
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|t| dot(t[0], cross(t[1], t[2])) / 6.)
             .sum();
+        let expected = if p.circular_support() {
+            let d = std::f64::consts::TAU / 192.;
+            let panel = p.size_mm[0] * p.size_mm[1] * p.pads[0].depth.mm;
+            panel + (p.volume_mm3 - panel) * d.sin() / d
+        } else {
+            p.volume_mm3
+        };
         ensure!(
-            (volume - p.volume_mm3).abs() < 1e-6_f64.max(p.volume_mm3 * 1e-8),
+            (volume - expected).abs() < 1e-6_f64.max(p.volume_mm3 * 1e-8),
             "Support mesh volume mismatch"
         );
         mesh.volume += volume;
@@ -144,6 +213,7 @@ fn draw(p: &Plan, mesh: &mut Mesh, color: [u8; 3]) -> Result<f64> {
     for (pad, step) in p.pads.iter().enumerate() {
         for outline in &step.outlines {
             let pts = match outline {
+                Outline::Sector { .. } => bail!("Angular profile outside a cylindrical grill"),
                 Outline::Rounded { corners } => corners
                     .iter()
                     .flat_map(|q| (0..=48).map(move |j| q.at(j as f64 / 48.)))

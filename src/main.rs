@@ -340,7 +340,8 @@ impl Server {
         self.sta(move || Ok(json(modeling::gaps(p)?))).await
     }
 
-    /// Recover line/arc extrusions, slots, bosses, pointed and stepped bores, internal grooves, tapered transitions, double-ended counterbores and countersinks, full revolutions (including external cones), cross holes in rectangular stock, and 1-16 centered radial through holes in shafts or sleeves (separate axial intervals, equal X/Y scale) from a metric STEP solid, saved IPT or live part. Saved or live IPT parts can also recover regular prismatic solids trimmed by coaxial end cones. Use equal radial scaling for these. Mode auto also recovers closed planar polyhedra and hybrid parts with slanted planes, cylindrical flanks and multi-axis bores. Use hybrid for a planar base plus exact arc and bore features, including inward cylinders clipped by oblique exterior planes. Use rounded for coaxial ring blends with optional longitudinal flat or centered end slot. Edit their dimensions with round_cut. Use additional_bodies for planar IPT solids. Plan optional local XYZ scaling and diameter and shoulder edits on axial bores (bore_stages), or diameter changes on turned cylinders. Returns a new-part recipe and fingerprint. No writes.
+    /// In turned mode, a perpendicular through bore may cross inner shoulders when both branches pass fully across them. A partial lumen opening must stay on the central land. Inspect crossed_inner_shoulders.
+    /// Recover line/arc extrusions, slots, bosses, pointed and stepped bores, internal grooves, tapered transitions, double-ended counterbores and countersinks, full revolutions (including external cones), cross holes in rectangular stock, and 1-16 transverse through holes (centered, eccentric or oblique) in shafts or sleeves (equal X/Y scale, including a checked pair at one station or a perpendicular drill crossing inner or outer shoulders) from a metric STEP solid, saved IPT or live part. Saved or live IPT parts can also recover regular prismatic solids trimmed by coaxial end cones. Use equal radial scaling for these. Mode auto also recovers closed planar polyhedra and hybrid parts with slanted planes, cylindrical flanks and multi-axis bores. Use hybrid for a planar base plus exact arc and bore features, including inward cylinders clipped by oblique exterior planes. Use rounded for coaxial ring blends with optional longitudinal flat or centered end slot. Edit their dimensions with round_cut. Use additional_bodies for planar IPT solids. Plan optional local XYZ scaling and diameter and shoulder edits on axial bores (bore_stages), or diameter changes on turned cylinders. Returns a new-part recipe and fingerprint. No writes.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_reconstruct_plan(
         &self,
@@ -613,6 +614,87 @@ impl Server {
     ) -> CallToolResult {
         self.cad(move |a| modeling::ipart_batch_create(a, p)).await
     }
+    /// Preflight an ordered set of 2-16 iPart reviews across at least two factories. Inspect conflicts, receipts and the state fingerprint before generation.
+    #[tool(annotations(read_only_hint = true))]
+    async fn inventor_ipart_multi_batch_plan(
+        &self,
+        Parameters(p): Parameters<modeling::IPartMultiBatch>,
+    ) -> CallToolResult {
+        self.sta(move || Ok(json(modeling::ipart_multi_batch_plan(p)?)))
+            .await
+    }
+    /// Create reviewed standard and custom members across open saved factories, restoring the original active document. Successful writes persist. Replan to resume.
+    #[tool(annotations(destructive_hint = true))]
+    async fn inventor_ipart_multi_batch_create(
+        &self,
+        Parameters(p): Parameters<modeling::CreateIPartMultiBatch>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::ipart_multi_batch_create(a, p))
+            .await
+    }
+    /// List full iPart occurrence paths, native member rows, linked factories, part numbers, placements and enabled BOM views of a saved clean IAM.
+    #[tool(annotations(read_only_hint = true))]
+    async fn inventor_ipart_routes_audit(
+        &self,
+        Parameters(p): Parameters<modeling::IPartRoutesAudit>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::ipart_routes_audit(a, p))
+            .await
+    }
+    /// Review oblique scaling and optional shear of 1 to 16 solids in a saved, clean active IPT. One fixed point and local frame are shared by every body.
+    #[tool(annotations(read_only_hint = true))]
+    async fn inventor_affine_bodies_plan(
+        &self,
+        Parameters(p): Parameters<modeling::AffineBodies>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::affine_bodies_plan(a, p))
+            .await
+    }
+    /// Build the reviewed NURBS solids in a private metric IPT, reopen and verify them, then discard the files. Requires the Inventor STEP translator.
+    #[tool(annotations(read_only_hint = true))]
+    async fn inventor_affine_bodies_trial(
+        &self,
+        Parameters(p): Parameters<modeling::ApplyAffineBodies>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::affine_bodies_trial(a, p))
+            .await
+    }
+    /// Export reviewed scaled or sheared solids as independent base bodies in a new IPT. The original feature tree and external links are not copied.
+    #[tool(annotations(destructive_hint = true))]
+    async fn inventor_affine_bodies_export(
+        &self,
+        Parameters(p): Parameters<modeling::ApplyAffineBodies>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::affine_bodies_export(a, p))
+            .await
+    }
+    /// Review up to 32 row switches in a saved clean IAM. Select nested paths or all instances of a shared IPT. Review aliases, destinations, BOM and fingerprint.
+    #[tool(annotations(read_only_hint = true))]
+    async fn inventor_ipart_routes_plan(
+        &self,
+        Parameters(p): Parameters<modeling::IPartRoutes>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::ipart_routes_plan(a, p))
+            .await
+    }
+    /// Test the reviewed iPart routes in private IAM copies. Reopen and check placements, linked members, BOM and source hashes, then discard the copies.
+    #[tool(annotations(read_only_hint = true))]
+    async fn inventor_ipart_routes_trial(
+        &self,
+        Parameters(p): Parameters<modeling::EditIPartRoutes>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::ipart_routes_trial(a, p))
+            .await
+    }
+    /// Export new IAMs with reviewed iPart replacements. Original IPT and IAM files stay unchanged. Keep referenced members and factories available.
+    #[tool(annotations(destructive_hint = true))]
+    async fn inventor_ipart_routes_export(
+        &self,
+        Parameters(p): Parameters<modeling::EditIPartRoutes>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::ipart_routes_export(a, p))
+            .await
+    }
     /// Offline comparison of two iPart factory row snapshots. Show cell changes, custom inputs in factory order and standard member file names.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_ipart_compare_rows(
@@ -656,7 +738,19 @@ impl Server {
     ) -> CallToolResult {
         self.cad(move |a| modeling::factory_row(a, p)).await
     }
-    /// Inspect trusted IDE input kinds, accepted geometry, defaults, file hash and table members for the current part. Optional row and zero-based offsets.
+    /// Move an existing single-sketch iFeature to a parallel work plane or planar face of an independent IPT. Match a trusted IDE by hash, template identity and placed dimensions. Preserve the in-plane origin unless origin_mm is supplied. Preview first. Commit with fingerprint rechecks placement and downstream history and leaves the document unsaved.
+    #[tool]
+    async fn inventor_rebind_ifeature(
+        &self,
+        Parameters(p): Parameters<modeling::RebindIFeature>,
+    ) -> CallToolResult {
+        if let Err(e) = p.validate() {
+            return error(e);
+        }
+        self.motion_group(move |a| modeling::rebind_ifeature(a, p))
+            .await
+    }
+    /// Inspect trusted IDE input kinds, accepted geometry, defaults, dimension limits, file hash and table members. Optionally validate dimension expressions on a detached definition without placing the feature. Optional row and zero-based offsets.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_ifeature_inputs(
         &self,
@@ -737,13 +831,14 @@ impl Server {
     ) -> CallToolResult {
         self.cad(move |a| modeling::move_fit_pivot(a, p)).await
     }
-    /// List native Freeform and Rule Fillet features in the active IPT. To hand off manual control point editing, pass edit with the exact Freeform name, reference_hash, geometry_version and enter=true. enter=false finishes the active native edit. No automatic save. Does not expose private T-spline data.
+    /// List native Freeform and Rule Fillet features in the active IPT. Use specialized.kind for boss, grill, lip, rest, snap_fit or freeform. Get the inventory first. Use specialized.inspect for the named node or specialized.begin for an explicit interactive handoff with the fresh fingerprint. Verify the new node after finishing in Inventor. Use specialized.inspect.change to trial independent mm or deg dimensions on an existing saved plastic feature, then commit with the same fingerprint. For linked mm dimensions include driver_hash from driver.reference_hash and target every reader of that user length to change the driver while preserving the expressions. Use specialized.inspect.probes_mm=[] to capture Freeform face samples, then supply them after editing for trimmed face deviations. In the open editor, edit.enter=true with inspect_active=true reads current command availability and the public selection only. For a separate interactive request, use interactive_command such as match, edit_match or toggle_render_mode. Check the editor before and after dispatch. With output_face and a fresh geometry_version, inspect one resulting B-rep face, including B-spline poles, weights, knots or the analytic radius. Use creator_hash to check attribution. output_face.preview samples point and weight edits on an untrimmed open carrier without writing. Use rule_inspection to read and verify a named rule_fillet or fillet with its parameters and remaining faces. Use begin_rule_fillet only for an explicit interactive handoff in visible Inventor. Finish source and exclusion selection in the native dialog and refresh the inventory. Save the independent single-state IPT before resizing or adding a sheet. Optional rule_inspection.resize trials or commits a single independent metric radius on an existing native rule with verified feature and parameter keys. Use output_face.sheet with preview to trial an independent untrimmed rational sheet, commit with trial fingerprint. Read sheets via output_face.work_surface. To hand off manual control point editing, pass edit with the exact Freeform name, reference_hash, geometry_version and enter=true. enter=false finishes the active native edit. Use cage for persisted TS0200 positions and weights in a saved standalone single-Form IPT. Preview cage.change with source_sha256; supply its fingerprint as confirm_copy to regenerate, verify and save a new editable IPT. The original is never saved.
     #[tool]
     async fn inventor_native_forms(
         &self,
         Parameters(p): Parameters<modeling::NativeForms>,
     ) -> CallToolResult {
-        self.cad(move |a| modeling::native_forms(a, p)).await
+        self.motion_group(move |a| modeling::native_forms(a, p))
+            .await
     }
     /// Sweep independent IPT edges at proportional rolling-ball radii. Detect initial overlap, carrier collapse, end-face runout, vertex and remote contact, competing setbacks and changes of contact status. Read unresolved intervals and measurement scope before native trials.
     #[tool(annotations(read_only_hint = true))]
@@ -763,16 +858,88 @@ impl Server {
         self.sta(move || Ok(json(modeling::fillet_branches(p)?)))
             .await
     }
-    /// Preview reassignment of an existing distance extrusion to a repaired sketch. Checks closed paths, curve keys, depth and final volume. Single-feature independent IPT. Supply the preview identity as expected_identity to commit without saving.
+    /// Repair a distance extrusion profile, including a lost loop in an independent IPT. Select its original sketch or project closed paths from an earlier sketch with native links. Preview reopens a private copy and verifies feature keys, depth, links and total volume. Supply expected_identity to commit without saving.
     #[tool]
     async fn inventor_rebind_extrusion(
         &self,
         Parameters(p): Parameters<modeling::ProfileRebind>,
     ) -> CallToolResult {
-        self.cad(move |a| modeling::rebind_extrusion(a, p)).await
+        self.motion_group(move |a| modeling::rebind_extrusion(a, p))
+            .await
     }
-    /// Inspect intersecting triangles or nearby disjoint facets of a local STL/OBJ, a cage or an IPT body. Optional bounded material extraction returns a verified polygon shape without modifying the source. Repair needs oriented closed inputs and one manifold output.
+    /// Export an extrusion profile repair using the reviewed identity from inventor_rebind_extrusion. Project earlier sketch geometry if needed, then reopen and verify the private IPT. Leaves the active source unchanged.
+    #[tool]
+    async fn inventor_rebind_extrusion_export(
+        &self,
+        Parameters(p): Parameters<modeling::ProfileRebindExport>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::rebind_extrusion_export(a, p))
+            .await
+    }
+    /// Preview stitching 2 to 64 independent imported sheet bases on a private copy. Review seams, remaining openings and patch_loops. For partial straight or circular seams, piece i spans points_mm[i-1] to points_mm[i] on its split_edges entry. Arc pieces include midpoints_mm[i-1]. Compare remaining_edges with joined_free_edges after native merging. Use plan_sha256 with stitch_sheets in repair_import. Leaves the active source unchanged.
     #[tool(annotations(read_only_hint = true))]
+    async fn inventor_import_stitch_plan(
+        &self,
+        Parameters(p): Parameters<modeling::ImportOpenings>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::import_stitch_plan(a, p))
+            .await
+    }
+    /// Group free planar loops into patches on an imported sheet. Review each outer loop, preserved holes, net area and loop perimeters. Copy patch_loops exactly into cap_regions. Read only.
+    #[tool(annotations(read_only_hint = true))]
+    async fn inventor_import_patch_regions(
+        &self,
+        Parameters(p): Parameters<modeling::ImportOpenings>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::import_patch_regions(a, p))
+            .await
+    }
+    /// List free planar opening IDs on one unlinked imported IPT sheet. Inspect perimeter, area, orientation and line or arc geometry before choosing cap_openings in repair_import. Read only, no repair trial.
+    #[tool(annotations(read_only_hint = true))]
+    async fn inventor_import_openings(
+        &self,
+        Parameters(p): Parameters<modeling::ImportOpenings>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::import_openings(a, p))
+            .await
+    }
+    /// Set infer_regions=true to search for a unique partition into disjoint solids. Each opening must be an isolated planar rim on one branch sheet unless you explicitly confirm infer_mixed_rims=true to bridge sheets at verified branch junctions with unambiguous rim pairing. Detached shells must be closed. Add nested_voids=true to classify separate strictly enclosed cavities and islands after resolving the branch exteriors. Split a mesh into independently checked shells at shared vertices and branching edges. A unique orientable branch assignment can join multiple open sheets. To disambiguate a branch, pass region_faces grouping every surviving source triangle exactly once. To classify strictly separated shells by alternating material and void, set nested_voids=true and inspect material_plan. Each returned shape is one positive shell. Subtract only the listed voids for each body. Inspect branch_resolution and source_faces before confirming. Preview all regions and free rims, then supply the partition fingerprint and every fill_loops ID to get one shape per region. Never combines the regions or edits a document.
+    #[tool(annotations(read_only_hint = true))]
+    async fn inventor_mesh_partition(
+        &self,
+        Parameters(p): Parameters<modeling::MeshPartition>,
+    ) -> CallToolResult {
+        self.sta(move || Ok(json(modeling::mesh_partition(p)?)))
+            .await
+    }
+    /// Repair a saved independent IPT. For multiple sheet bases use stitch_sheets from import_stitch_plan. For one base use cap for one rim, cap_openings for disks or cap_regions from import_patch_regions to preserve holes. Heal selected solid faces by redefining the same base. Preview verifies volume and reopens a private copy. Review the identity before committing without saving.
+    #[tool]
+    async fn inventor_repair_import(
+        &self,
+        Parameters(p): Parameters<modeling::ImportRepair>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::repair_import(a, p))
+            .await
+    }
+    /// Export a verified private IPT from inventor_repair_import using its reviewed identity. Reopen and check the repaired solid. Leave the active source unchanged.
+    #[tool]
+    async fn inventor_repair_import_export(
+        &self,
+        Parameters(p): Parameters<modeling::ImportRepairExport>,
+    ) -> CallToolResult {
+        self.motion_group(move |a| modeling::repair_import_export(a, p))
+            .await
+    }
+    /// Preview mesh cleanup and planar hole filling on triangles, a cage, STL, OBJ or an IPT. For intersecting capped shells inspect winding_review, especially retained and buried areas per loop. Check blockers, warnings and loop IDs. Supply the same fingerprint and all reviewed fill_loops (empty for closed input) to return one verified shape without modifying the source.
+    #[tool(annotations(read_only_hint = true))]
+    async fn inventor_mesh_repair(
+        &self,
+        Parameters(p): Parameters<modeling::MeshRepair>,
+    ) -> CallToolResult {
+        self.sta(move || Ok(json(modeling::mesh_repair(p)?))).await
+    }
+    /// Inspect intersecting triangles or nearby disjoint facets of a local STL/OBJ, a cage or an IPT body. Optional bounded material extraction returns a verified polygon shape without modifying the source. Use solidify for intersecting winding cells or STEP sheets. Preview first, then confirm_copy for a separate STEP.
+    #[tool(annotations(read_only_hint = false, destructive_hint = false))]
     async fn inventor_mesh_heal(
         &self,
         Parameters(p): Parameters<modeling::MeshHeal>,
@@ -804,13 +971,14 @@ impl Server {
     ) -> CallToolResult {
         self.cad(move |a| modeling::reflow_path_text(a, p)).await
     }
-    /// Reproduce a requested knot or weight change on the original open polynomial control spline. Preview first with the current inspect_control_spline fingerprint. Matches shape using common knot refinement and free control vertices. Redundant native knots remain, and native weights are unchanged. tolerance_mm bounds deviation from the virtual target. Commit does not save.
+    /// Edit the original open control spline. Set native_basis=true for exact cubic knot removal or relocation. Add preserve_grounded=true for compatible fixed interior controls whose point and ground identities must survive. Use preserve_bindings=true instead of preserve_grounded to protect compatible inner controls with supported point dimensions, planar alignments or shared straight lines in a saved IPT. For set_pole moves, solve_bindings=true with preserve_bindings updates supported point distances. Only independent mm literals are written. Set preserve_formulas=true with solve_bindings and target all connected point distances on this spline to keep native expressions and verify the original dependency graph. For linked independent user lengths supply user_lengths with the reviewed parameter keys, expressions, reader keys and target lengths from inspect_control_spline. Default uses a refined polynomial approximation that retains surplus knots. Neither mode writes native weights. Preview first using inspect_control_spline. Commit does not save.
     #[tool]
     async fn inventor_reshape_control(
         &self,
         Parameters(p): Parameters<modeling::ControlShape>,
     ) -> CallToolResult {
-        self.cad(move |a| modeling::reshape_control(a, p)).await
+        self.motion_group(move |a| modeling::reshape_control(a, p))
+            .await
     }
     /// Create and verify a cylindrical sheet roll on XY using a native single-arc contour flange. Requires an independent blank sheet metal IPT and geometry_version from sheet_edits. Checks radii, folded volume, developed length, and refold. Trial by default. This does not create a ContourRollFeature.
     #[tool]
@@ -844,7 +1012,7 @@ impl Server {
     ) -> CallToolResult {
         self.sta(move || Ok(json(modeling::cage_repair(p)?))).await
     }
-    /// Optional bounds request interval enclosures for curvature and selected face distances. Check coverage before interpreting these as wall thickness. Inspect the whole solid with the Inventor level-7 validity test, opposing wall search and face curvature checks. Read the reported coverage before interpreting a minimum. Saved or active IPT.
+    /// Optional bounds request interval enclosures for curvature and selected face distances. Set bounds.analytic_walls for cylinders, spheres and regular ring tori and bounds.tight_trims for supported edge bounds and axial and radial curvature bounds on trimmed ring tori, including near-parabolic rims. A trim_edge witness indexes an edge of that face. Inspect trim_exclusions and coverage before interpreting these as wall thickness. Inspect the whole solid with the Inventor level-7 validity test, opposing wall search and face curvature checks. Read the reported coverage before interpreting a minimum. Saved or active IPT.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_body_extrema(
         &self,
@@ -1268,7 +1436,7 @@ impl Server {
         self.model(Ok(modeling::Job::single(p, modeling::Step::RuleFillet)))
             .await
     }
-    /// Read the rule and last selection stored on an MCP fillet in the active part.
+    /// Read the rule and last selection stored on an MCP fillet in the active part. native_sets reports current Inventor radius and all-convex, all-concave or explicit selection when readable.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_rule_fillet_saved(
         &self,
@@ -1497,7 +1665,26 @@ impl Server {
         self.cad(|a| cad::summary(&cad::new_doc(a, cad::PART)?))
             .await
     }
-    /// Trace observed upstream and downstream paths in the active part. Supply an exact object name and collection. Set browser_paths for native feature and sketch locations in path_nodes. Review unresolved links before editing. Ownership is reported separately.
+    /// Copy or resize a single-radius fillet, equal-distance chamfer or untapped hole in an independent IPT. Supply geometry_version and an exact feature name. For copies specify new target edges or a plane with new hole center coordinates. Preview on a private copy first. Commit requires the reviewed fingerprint and does not save.
+    #[tool]
+    async fn inventor_copy_feature(
+        &self,
+        Parameters(p): Parameters<modeling::CopyFeature>,
+    ) -> CallToolResult {
+        self.cad(move |a| modeling::copy_feature(a, p)).await
+    }
+    /// Reconnect moved IPT sources for associative sketch projections in a closed IAM. Supply trusted candidate files. Preview matches internal file identities and checks native edge bindings in an isolated assembly. Export a verified independent package with the reviewed fingerprint. Never writes to the originals.
+    #[tool]
+    async fn inventor_repair_projection(
+        &self,
+        Parameters(p): Parameters<modeling::ProjectionRepair>,
+    ) -> CallToolResult {
+        if let Err(e) = self.no_automatic_edits() {
+            return error(e);
+        }
+        self.cad(move |a| modeling::repair_projection(a, p)).await
+    }
+    /// Trace active-part dependencies, consumed selections and derived sources. Supply an exact root collection and name. Inspect indirect routes, unresolved links and truncation flags. Set browser_paths for model-browser cross-checks. Set consumed_inputs=true on a saved clean IPT to recover selections at earlier model states on a temporary copy. Ownership does not imply dependency.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_part_impact(
         &self,
@@ -1849,7 +2036,7 @@ impl Server {
     ) -> CallToolResult {
         self.cad(move |a| modeling::mark_styles(a, p)).await
     }
-    /// Plan a parametric boss (through or flat-bottom blind bore), grille (grid or mixed circular and polygonal openings with optional rounded frame), tongue or socket (square, chamfered or rounded corners), two-level rectangular or polygonal support with independent drafts, hook or keeper without Inventor. Includes named parameters, analytic volume, fit data, numeric snapshot and parametric_job.
+    /// Plan a cylindrical_grill, circular_rest, parametric boss (through or flat-bottom blind bore), grille (grid or mixed circular and polygonal openings with optional rounded frame), tongue or socket (square, chamfered or rounded corners), two-level rectangular or polygonal support with independent drafts, hook or keeper without Inventor. Includes named parameters, analytic volume, fit data, numeric snapshot and parametric_job.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_plastic_plan(
         &self,
@@ -1860,7 +2047,7 @@ impl Server {
             Err(e) => error(e),
         }
     }
-    /// Screen snap-fit insertion at up to 64 prescribed keeper offsets and downward shoulder displacements. Returns a bent profile on request and estimated geometric overlap with each keeper bar. No material or contact force analysis.
+    /// Screen snap-fit insertion at up to 64 prescribed keeper offsets and downward shoulder displacements. Returns a bent profile on request and estimated geometric overlap with each keeper bar. For a single-corner contact estimate, pass contact with offset_mm and optional youngs_modulus_mpa. To include sliding friction set contact.sliding with coefficient and keeper_direction (positive_x or negative_x). Check whether the contact is resolved. It uses a free shoulder rotation and a rigid tooth. Prescribed displacements in positions do not define a reaction force.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_snap_fit_check(
         &self,
@@ -1871,7 +2058,7 @@ impl Server {
             Err(e) => error(e),
         }
     }
-    /// Screen continuous linear segments through 2..2048 ordered snap-fit positions. Returns a positive estimated clearance bound, a sampled interference, or an unresolved interval. No contact force analysis or document edits.
+    /// Screen continuous linear segments through 2..2048 ordered snap-fit positions. Returns a positive estimated clearance bound, a sampled interference, or an unresolved interval. With exactly two positions and auto_route.max_deflection_mm, search for an offset-monotone path within the deflection limit and check every returned segment. Supply auto_route.offset_limits_mm to allow reversible travel within a specified range. Set auto_route.check_barrier to check for a completely blocked section. Unresolved search alone does not prove impossibility. No contact force analysis or document edits.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_snap_fit_path(
         &self,
@@ -2231,6 +2418,23 @@ impl Server {
         self.cad(move |a| modeling::inspect_control_spline(a, p))
             .await
     }
+    /// Copy a fixed quadratic or cubic sketch spline with exact native weights. Inspect first with inspect_nurbs. Default requires full rebuild and reopen. Explicit snapshot_only is for standalone sketch exchange without downstream features. Sketch solve or force rebuild may strip fixed weights in Inventor 2023. Use the returned fingerprint as confirm_copy to export a separate IPT.
+    #[tool]
+    async fn inventor_fixed_weights_copy(
+        &self,
+        Parameters(p): Parameters<modeling::FixedWeightsCopy>,
+    ) -> CallToolResult {
+        self.cad(move |a| modeling::fixed_weights_copy(a, p)).await
+    }
+    /// Review exact native weights for an open planar or spatial cubic control-point spline in a saved standalone IPT. Use inspect_control_spline first. Supply confirm_copy with the returned preview fingerprint to export an independent IPT after native rebuild and reopen checks. Never saves or edits the original.
+    #[tool]
+    async fn inventor_control_weights_copy(
+        &self,
+        Parameters(p): Parameters<modeling::ControlWeightsCopy>,
+    ) -> CallToolResult {
+        self.cad(move |a| modeling::control_weights_copy(a, p))
+            .await
+    }
     /// Offline shape-preserving knot insertion preview. Use the source from inspect_control_spline and 1-32 normalized parameter fractions strictly inside (0,1). These are not length fractions. Returns predicted B-spline poles and insertion locations.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_control_knot_plan(
@@ -2584,6 +2788,15 @@ impl Server {
         self.sta(move || modeling::baseline(p).map(visual_result))
             .await
     }
+    /// Compare a trusted reference PNG to the active orthographic IPT viewport. Check subpixel alignment accuracy against held-out point pairs, map changed pixel samples to visible native faces and creating features, and report misses and uncertainty. No edits.
+    #[tool]
+    async fn inventor_visual_trace(
+        &self,
+        Parameters(p): Parameters<modeling::VisualTrace>,
+    ) -> CallToolResult {
+        self.sta(move || modeling::visual_trace(p).map(visual_result))
+            .await
+    }
     /// Compare equal-sized PNG, body, assembly, plastic or viewport images. Optional integer translation or similarity alignment (automatic or landmarks) for subpixel translation, uniform zoom and rotation. Watch labeled rectangles and apply local limits. Return changed regions, pass/fail, original PNGs and a difference map. Pixel checks do not certify geometry.
     #[tool]
     async fn inventor_visual_compare(
@@ -2853,7 +3066,7 @@ impl Server {
         self.motion_group(move |a| modeling::assembly_pattern_edit(a, p))
             .await
     }
-    /// Inspect an existing IAM revolve, sweep or hole by exact name. Omit change to inspect. For offline comparison use source.kind=snapshot with the returned state and, for sweep replacement, curves from assembly_cut_curves. Only active reviews with a change produce a fingerprint. Angles are relative to native axis direction. Hole centers are local sketch XY in mm. Use dimensioned_hole for independent horizontal and vertical distances to a common grounded point. For shared fixed datums use linked_hole.driver with index and position_mm. driver_indices identifies the primary X and Y center indices. Review all propagated moves. Use sweep_spline for fixed and control-point splines on an IAM path or guide. Inspect leg.nurbs first, then specify segment and ordered edits (set_pole uses assembly XYZ in mm). Keep endpoints and by default tangents. Fixed splines also support interior knot edits. Nonuniform weights are preview-only unless you specify polynomial_tolerance_mm on that segment and review the conversion bound. Use sweep_route with path or guide entries selecting segment (one-based), length_mm for lines, radius_mm or angle_deg for existing arcs. Preserves feature and curve identities, carries the rest of the chain and keeps each original sketch plane. For a single fully constrained axis-aligned path with a grounded start, length_mm can update an independent distance or its one exclusive local IAM user length. In route_guard.path.mode=user_length only the named user literal changes. For a fully constrained orthogonal polyline on one IAM sketch with grounded start and no guide, use literal lengths or direct references to local user lengths. Review route_guard.path.mode=driving_chain, segments[].parameter and optional segments[].user. All direct references to one user length need identical targets. In a driving_chain or driving_bend, line lengths and arc radii may mix literals, direct user references and affine formulas. Each formula may use several independent local lengths, sums, differences, explicit length offsets and positive ul scales. Review segments[].users for coupled inputs. Select all dependent lengths and radii in a connected group together. Targets must uniquely determine every positive input and reproduce all original expressions. Use radius_mm, not arc length. Review segments[].formula and the solved route_guard. Extra dependents block edits. For fully constrained tangent quarter turns between orthogonal lines (driving_bend), edit length_mm on lines and radius_mm on arcs. These right angles are fixed. For tangent_turn bends with independent two-line dimensions and aligned exits, set angle_deg between 0 and 180 on the arc, optionally with radius_mm in the same entry. Review angle.parameter, angle.supplementary, center_key and both tangent_keys. The solved result includes route_guard for angle-driven paths. Offline arcs need arc_mid_mm. Use sweep_vertices with after (1-based leg) and position_mm (assembly XYZ) for moving existing line ends. Use sweep_trace to copy a planar line chain's geometry while retaining original IDs. To rebind an unguided path explicitly use sweep_rebuild with replace_feature_key=identities.feature. This replaces the native feature and its parameters, invalidating their references. The legacy sweep.path remains preview-only.
+    /// Inspect an existing IAM revolve, sweep or hole by exact name. Omit change to inspect. For offline comparison use source.kind=snapshot with the returned state and, for sweep replacement, curves from assembly_cut_curves. Only active reviews with a change produce a fingerprint. Angles are relative to native axis direction. Hole centers are local sketch XY in mm. Use dimensioned_hole for independent horizontal and vertical distances to a common grounded point. For shared fixed datums use linked_hole.driver with index and position_mm. driver_indices identifies the primary X and Y center indices. Review all propagated moves. Use sweep_spline for fixed and control-point splines on an IAM path or guide. Inspect leg.nurbs first, then specify segment and ordered edits (set_pole uses assembly XYZ in mm). Keep endpoints and by default tangents. Fixed splines also support interior knot edits. Nonuniform weights are preview-only unless you specify polynomial_tolerance_mm on that segment and review the conversion bound. Use sweep_route with path or guide entries selecting segment (one-based), length_mm for lines, radius_mm or angle_deg for existing arcs. Preserves feature and curve identities, carries the rest of the chain and keeps each original sketch plane. For a single fully constrained axis-aligned path with a grounded start, length_mm can update an independent distance or its one exclusive local IAM user length. In route_guard.path.mode=user_length only the named user literal changes. For a fully constrained orthogonal polyline on one IAM sketch with grounded start and no guide, use literal lengths or direct references to local user lengths. Review route_guard.path.mode=driving_chain, segments[].parameter and optional segments[].user. All direct references to one user length need identical targets. In a driving_chain or driving_bend, line lengths and arc radii may mix literals, direct user references and affine formulas. A single positive local length can also drive a monotone quadratic square root such as sqrt(Rail * Rail + 3 mm * 3 mm) or positive quadratic length such as Rail * Rail / 8 mm + 3 mm. A uniquely solved nonlinear input can also drive coupled affine lengths. Two positive drivers may be constrained by sqrt(Rail * Rail + TrimRail * TrimRail) and a compatible signed affine expression. Each formula may use several independent local lengths, sums, differences, explicit length offsets and positive ul scales. Review segments[].users for coupled inputs. Select all dependent lengths and radii in a connected group together. Targets must uniquely determine every positive input and reproduce all original expressions. Use radius_mm, not arc length. Review segments[].formula and the solved route_guard. Extra dependents block edits. For fully constrained tangent quarter turns between orthogonal lines (driving_bend), edit length_mm on lines and radius_mm on arcs. Directly tangent quarter arcs may share an aligned radial joint between leading and trailing lines. Review the center ordering, tangencies and shared constraint before resizing. These right angles are fixed. For tangent_turn bends with independent two-line dimensions and aligned exits, set angle_deg between 0 and 180 on the arc, optionally with radius_mm in the same entry. Review angle.parameter, angle.supplementary, center_key and both tangent_keys. The solved result includes route_guard for angle-driven paths. Offline arcs need arc_mid_mm. Use sweep_vertices with after (1-based leg) and position_mm (assembly XYZ) for moving existing line ends. Use sweep_trace to copy a planar line chain's geometry while retaining original IDs. To rebind an unguided path explicitly use sweep_rebuild with replace_feature_key=identities.feature. This replaces the native feature and its parameters, invalidating their references. The legacy sweep.path remains preview-only.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_assembly_cut_edit_plan(
         &self,
@@ -2937,7 +3150,7 @@ impl Server {
         &self,
         Parameters(p): Parameters<modeling::CutEdit>,
     ) -> CallToolResult {
-        self.cad(move |a| modeling::assembly_cut_edit_trial(a, p))
+        self.motion_group(move |a| modeling::assembly_cut_edit_trial(a, p))
             .await
     }
     /// Apply a reviewed IAM edit. Only sweep_rebuild deletes and replaces a feature. It invalidates old feature and parameter references. Use the exact active plan after assembly_cut_edit_trial. Transactional, does not save.
@@ -2946,7 +3159,8 @@ impl Server {
         &self,
         Parameters(p): Parameters<modeling::CutEdit>,
     ) -> CallToolResult {
-        self.cad(move |a| modeling::assembly_cut_edit(a, p)).await
+        self.motion_group(move |a| modeling::assembly_cut_edit(a, p))
+            .await
     }
     /// Experimental IAM chamfer, fillet, move_face or client preflight. Use target and geometry_version from assembly_cut_edges, or names from assembly_feature_tree. Saved IAM plans are read-only.
     #[tool(annotations(read_only_hint = true))]
@@ -3044,7 +3258,7 @@ impl Server {
         self.sta(move || Ok(json(modeling::thread_engagement(p)?)))
             .await
     }
-    /// Use exact part names or complete nested paths from assembly_tree. Preview assembly-level revolve, planar and spatial tangent sweep cuts (see assembly_cut_layout), drills (diameter_mm, straight or tapered tap or standard clearance, counterbore, spotface, countersink, optional tip angle and minimum axial floor) or multi-contour polygon cuts with islands in an active or saved IAM. Reports material removed per active element including sketch and along_polyline layouts and excluded occurrences. excluded_intersections combines excluded_confirmed (positive lower bound) and excluded_uncertain (upper bound only) on the tessellated stock. Supports depth, through-all, a planar or curved face from assembly_cut_faces (curved to_face requires solution=farthest or nearest, no extension, multiple-hit nearest defaults to preview. Set nearest_section=true for supported rectangular cuts ending on cylinders or cubic ruled surfaces or coaxial plain bores ending on spheres. Records the source face identity without a live link), or to_plane (fixed, origin or named) from assembly_cut_planes. Partial thread depth must fit continuous stock over the full thread diameter of one selected body per profile, starting at the cutting plane or recess bottom. Tapered taps estimate pilot removal only. Use assembly_cut_trial for the native geometry. Only live plans can be applied.
+    /// Use exact part names or complete nested paths from assembly_tree. For fully bound 3D paths, inspect ordered_proxy_chains for checks of the complete oriented path and guide. Pass the returned proxy_binding as expected_proxy_binding to reject changed owners, curves, ordering or cut settings. Use refresh_proxy_key with the original cut and prior proxy_refresh_key to reread modified cubic sources with matching identities, including an independent 3D guide on a fixed straight spine. This read-only review does not create a native assembly sweep. Preview assembly-level revolve, planar and spatial tangent sweep cuts (see assembly_cut_layout), drills (diameter_mm, straight or tapered tap or standard clearance, counterbore, spotface, countersink, optional tip angle and minimum axial floor) or multi-contour polygon cuts with islands in an active or saved IAM. Reports material removed per active element including sketch and along_polyline layouts and excluded occurrences. excluded_intersections combines excluded_confirmed (positive lower bound) and excluded_uncertain (upper bound only) on the tessellated stock. Supports depth, through-all, a planar or curved face from assembly_cut_faces (curved to_face requires solution=farthest or nearest, no extension, multiple-hit nearest defaults to preview. Set nearest_section=true for supported rectangular cuts ending on cylinders or cubic ruled surfaces or coaxial plain bores ending on spheres. Records the source face identity without a live link), or to_plane (fixed, origin or named) from assembly_cut_planes. Partial thread depth must fit continuous stock over the full thread diameter of one selected body per profile, starting at the cutting plane or recess bottom. Tapered taps estimate pilot removal only. Use assembly_cut_trial for the native geometry. Only live plans can be applied.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_assembly_cut_plan(
         &self,
@@ -3100,7 +3314,7 @@ impl Server {
         self.cad(move |a| modeling::assembly_sweep_variant_audit(a, p))
             .await
     }
-    /// Audit an existing split_features IAM sweep against its original cut. Checks oriented paths, section edges including holes, health and participants. Pass expected_identity_sha256 from an earlier audit to check native feature, profile sketch and participant identities after reopening. Does not edit.
+    /// Audit a single native spatial IAM sweep against its bound proxy sources or an existing split_features IAM sweep against its original cut. Checks oriented paths, section edges including holes, health and participants. Pass expected_identity_sha256 from an earlier audit to check native feature, profile sketch and participant identities after reopening. Does not edit.
     #[tool(annotations(read_only_hint = true))]
     async fn inventor_assembly_sweep_audit(
         &self,
@@ -3109,21 +3323,25 @@ impl Server {
         self.cad(move |a| modeling::assembly_sweep_audit(a, p))
             .await
     }
+    /// With prepare_spatial_profile and a fresh expected_proxy_binding, trial the native section only. No sweep or removal.
     /// Temporarily build the reviewed assembly cut and pattern, measure actual removal and thread data, then abort and verify rollback. Requires the same active document, cut and current fingerprint as assembly_cut. Does not save. If rollback verification fails inspect the assembly before editing. Clean saved IAMs use an automatically removed temporary copy in the same folder. Modified IAMs use an aborted transaction on the active document. Checks undo/redo IDs.
     #[tool]
     async fn inventor_assembly_cut_trial(
         &self,
         Parameters(p): Parameters<modeling::AssemblyCut>,
     ) -> CallToolResult {
-        self.cad(move |a| modeling::assembly_cut_trial(a, p)).await
+        self.motion_group(move |a| modeling::assembly_cut_trial(a, p))
+            .await
     }
+    /// For an interactive spatial sweep, provide prepare_spatial_profile with sketch_name, expected_proxy_binding and confirm_profile_only=true to create only the reviewed native section after an isolated trial. Finish the sweep manually, then verify with assembly_sweep_audit.
     /// Create a native hole group, extruded, revolved or swept cut and optional native pattern for reviewed assembly leaf occurrences, including nested part paths. Requires a fresh active assembly_cut_plan fingerprint.
     #[tool]
     async fn inventor_assembly_cut(
         &self,
         Parameters(p): Parameters<modeling::AssemblyCut>,
     ) -> CallToolResult {
-        self.cad(move |a| modeling::assembly_cut(a, p)).await
+        self.motion_group(move |a| modeling::assembly_cut(a, p))
+            .await
     }
     /// Insert a trusted local saved IPT or IAM using translation and optional Z rotation.
     #[tool]

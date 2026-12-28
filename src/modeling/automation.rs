@@ -97,7 +97,7 @@ mod gestures;
 pub use gestures::*;
 mod recovery;
 pub use recovery::*;
-mod inputs;
+pub(super) mod inputs;
 pub use inputs::*;
 mod ipart;
 pub use ipart::*;

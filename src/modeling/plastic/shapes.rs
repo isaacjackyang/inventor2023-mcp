@@ -67,6 +67,9 @@ impl Outline {
 impl PlasticShape {
     pub(super) fn generate(&self, p: &mut Plan) -> Result<()> {
         match self {
+            Self::NurbsRest { .. } | Self::NurbsGrill { .. } => {
+                bail!("A NURBS support or grille requires an existing body and mount")
+            }
             Self::Boss {
                 panel,
                 center_mm,
@@ -302,6 +305,8 @@ impl PlasticShape {
             Self::PolygonRest { .. } => polygon::support(self, p)?,
             Self::ProfileGrill { .. } => polygon::grill(self, p)?,
             Self::Rest { .. } => rest::generate(self, p)?,
+            Self::CircularRest { .. } => curved::support(self, p)?,
+            Self::CylindricalGrill { .. } => curved::grill(self, p)?,
             Self::SnapFit {
                 side,
                 arm_mm,

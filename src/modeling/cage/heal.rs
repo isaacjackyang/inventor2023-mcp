@@ -2,10 +2,15 @@
 //! Keep the diagnostic read-only. Materialization uses the existing guarded cage path.
 use super::*;
 mod boundary;
+mod repair;
+mod solidify;
+pub use repair::*;
 type Facet = [P3; 3];
 const EPS: f64 = 1e-8;
 request!(MeshHeal {
     input:MeshInput,
+    /// Optional independent winding-cell reconstruction or STEP sheet sewing. Exclusive with legacy audit options.
+    solidify:Option<solidify::Solidify>,
     /// Include nearby disjoint pairs up to this distance (mm).
     near_mm:Option<f64>,
     /// Zero-based offset into the contact list. Each page holds 128 contacts.
@@ -143,6 +148,15 @@ fn index_soup(t: &[Facet]) -> Result<(Vec<P3>, Vec<Tri>)> {
     Ok((points, ids))
 }
 fn audit(t: Vec<Facet>, near: f64, start: usize, repair: bool) -> Result<Value> {
+    inspect_soup(t, near, start, repair, None)
+}
+fn inspect_soup(
+    t: Vec<Facet>,
+    near: f64,
+    start: usize,
+    repair: bool,
+    caps: Option<&[usize]>,
+) -> Result<Value> {
     let (points, ids) = index_soup(&t)?;
     let mut adj = BTreeMap::new();
     for tri in &ids {
@@ -222,15 +236,25 @@ fn audit(t: Vec<Facet>, near: f64, start: usize, repair: bool) -> Result<Value> 
             bad == 0,
             "Repair needs consistently oriented closed input. Found {bad} unmatched or non-manifold edges"
         );
-        let m = boundary::extract(&t, &split)?;
+        let (m, review) = boundary::extract(&t, &split, caps)?;
         let metrics = m.summary();
         let shape = exchange::shape(m.cage);
         result["repair"] = json!({"shape":shape,"metrics":metrics,"method":"positive_winding","single_closed_shell":true,
             "triangles_within_native_limit":m.triangles.len()<=1024});
+        if let Some(review) = review {
+            result["repair"]["winding_review"] = review;
+        }
     }
     Ok(result)
 }
 pub fn mesh_heal(p: MeshHeal) -> Result<Value> {
+    if let Some(job) = p.solidify {
+        ensure!(
+            p.near_mm.is_none() && p.offset.is_none() && p.repair.is_none(),
+            "Use solidify separately from the mesh diagnostic"
+        );
+        return job.make(p.input);
+    }
     let near = p.near_mm.unwrap_or(0.);
     ensure!((0.0..=1000.).contains(&near), "Invalid proximity");
     let run = |t| {

@@ -21,12 +21,33 @@ impl Station {
 pub(super) type Ring = Vec<P3>;
 impl Plan {
     pub(super) fn rest_rings(&self) -> Result<Option<Vec<(Ring, Ring)>>> {
-        if !self.pads.iter().any(|pad| pad.station.is_some()) {
+        if self.cylindrical() || !self.pads.iter().any(|pad| pad.station.is_some()) {
             return Ok(None);
         }
         ensure!(self.pads.len() == 3, "Expected three support levels");
         let mut tiers = Vec::new();
         for pad in &self.pads {
+            if let [Outline::Circle { center, diameter }] = pad.outlines.as_slice() {
+                let station = pad
+                    .station
+                    .as_ref()
+                    .context("Missing circular tier datum")?;
+                let ring = |height: f64| {
+                    let radius = diameter.mm / 2. - height * station.angle().to_radians().tan();
+                    (0..192)
+                        .map(|i| {
+                            let (s, c) = (f64::from(i) * std::f64::consts::TAU / 192.).sin_cos();
+                            [
+                                center[0].mm + radius * c,
+                                center[1].mm + radius * s,
+                                station.base_z.mm + height,
+                            ]
+                        })
+                        .collect::<Ring>()
+                };
+                tiers.push((ring(0.), ring(pad.depth.mm)));
+                continue;
+            }
             let [Outline::Polygon { points }] = &pad.outlines[..] else {
                 bail!("Expected a single support outline")
             };

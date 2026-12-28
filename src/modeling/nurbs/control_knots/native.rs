@@ -1,9 +1,13 @@
 //! Native control points may move during knot insertion. Only free vertices
 //! belonging solely to this control polygon may be moved or replaced.
 use super::*;
+mod attachments;
+mod lengths;
 mod shape;
+mod weights;
 pub use shape::*;
 use std::collections::BTreeMap;
+pub use weights::{ControlWeightsCopy, FixedWeightsCopy, control_weights_copy, fixed_weights_copy};
 
 use crate::modeling::sketch_guard::{constraint_keys, group, key, point, sketch_constraints};
 
@@ -48,28 +52,178 @@ pub(in crate::modeling::nurbs) fn compact<const N: usize>(
     }
 }
 
+// Operand names are those of Inventor's native constraint interfaces.
+// Resolve every operand, including unedited geometry on the same sketch.
+fn operands(rule: &Obj, code: i64) -> Result<Vec<String>> {
+    let fields: &[&str] = match code {
+        83901952 | 83965952 | 83902208 | 83904000 | 83906560 | 83906816 | 83924224 => &["Entity"],
+        83902464 | 83904256 | 83905792 | 83971328 => &["PointOne", "PointTwo"],
+        83906304 => &["PointOne", "PointTwo", "PointThree"],
+        83903488 => &["EntityOne", "EntityTwo", "SymmetryLine"],
+        83900928 => &["Spline", "Point"],
+        83901440 | 83906048 | 83971072 => &["LineOne", "LineTwo"],
+        83905536 => &["Line", "Entity"],
+        83971840 => &["Line"],
+        83902720 => {
+            return Ok(vec![
+                key(&rule.obj("Point")?)?,
+                key(&rule.obj("Line").or_else(|_| rule.obj("Arc"))?)?,
+            ]);
+        }
+        // Coincidence, collinearity, concentricity, equal radii, parallelism,
+        // perpendicularity, tangency, tangent distance and smoothness.
+        83900160 | 83900416 | 83900672 | 83901696 | 83902976 | 83903232 | 83903744 | 83907072
+        | 83942144 | 83955968 | 83965440 | 83965696 | 83966208 | 83973376 | 83977728 => {
+            &["EntityOne", "EntityTwo"]
+        }
+        _ => bail!("Cannot identify all bindings for constraint type {code}"),
+    };
+    fields.iter().map(|f| key(&rule.obj(f)?)).collect()
+}
+
 // Build one inverse index per snapshot using native reference keys.
 // Read each constraint operand once, even on long control polygons.
-fn planar_bindings(rules: &sketch_guard::RuleTable) -> Result<BTreeMap<String, Vec<String>>> {
+fn operand_bindings(rules: &sketch_guard::RuleTable) -> Result<BTreeMap<String, Vec<String>>> {
     let mut found = BTreeMap::<String, Vec<String>>::new();
     for (id, (rule, info)) in rules {
-        let fields: &[&str] = match info["type"].as_i64().context("Missing constraint type")? {
-            // Ground, horizontal and vertical.
-            83901952 | 83902208 | 83904000 => &["Entity"],
-            // Horizontal/vertical align, two-point distance.
-            83902464 | 83904256 | 83905792 => &["PointOne", "PointTwo"],
-            // Coincidence and tangency.
-            83900160 | 83903744 => &["EntityOne", "EntityTwo"],
-            code => bail!("Cannot identify all bindings for constraint type {code}"),
-        };
-        for field in fields {
-            let links = found.entry(key(&rule.obj(field)?)?).or_default();
+        for operand in operands(
+            rule,
+            info["type"].as_i64().context("Missing constraint type")?,
+        )? {
+            let links = found.entry(operand).or_default();
             if links.last() != Some(id) {
                 links.push(id.clone());
             }
         }
     }
     Ok(found)
+}
+
+// In Inventor 2023 the very first constraint of a control-only 3D sketch
+// can be an inaccessible internal entry. Never skip other failed reads.
+// Prove the complete sketch consists solely of this polygon, then require
+// exactly two endpoint incidences and individually verified control point grounds or distances.
+fn lone_spatial_polygon(
+    sketch: &Obj,
+    curve: &Obj,
+    poly: &control::Polygon,
+) -> Result<(sketch_guard::RuleTable, usize)> {
+    let all = sketch.obj("GeometricConstraints3D")?;
+    ensure!(
+        !poly.closed
+            && (3..=3 + poly.points.len() as i32).contains(&all.int("Count")?)
+            && sketch.obj("SketchControlPointSplines3D")?.int("Count")? == 1,
+        "Unsupported constraints on a spatial control sketch"
+    );
+    ensure!(
+        all.item(1)
+            .is_err_and(|e| format!("{e:#}").contains("scode 0x8000ffff")),
+        "Expected Inventor 2023 internal control polygon relation"
+    );
+    let mut expected = vec![curve.identity()?];
+    for p in &poly.points {
+        expected.push(p.identity()?);
+    }
+    for i in 1..poly.slots {
+        expected.push(curve.indexed("ControlPolygonSide", i)?.identity()?);
+    }
+    let entities = group(sketch, "SketchEntities3D")?;
+    ensure!(
+        entities.len() == expected.len(),
+        "Additional entities in spatial sketch"
+    );
+    for e in entities {
+        let id = e.identity()?;
+        let i = expected
+            .iter()
+            .position(|known| known == &id)
+            .context("Unknown spatial sketch member")?;
+        expected.swap_remove(i);
+    }
+    let mut ends = vec![
+        curve.obj("StartSketchPoint")?.identity()?,
+        curve.obj("EndSketchPoint")?.identity()?,
+    ];
+    let mut table = BTreeMap::new();
+    let mut grounded = Vec::new();
+    for i in 2..=all.int("Count")? {
+        let rule = all.item(i)?;
+        if rule.int("Type")? == 83965952 {
+            let p = rule.obj("Entity")?;
+            let id = p.identity()?;
+            let mut member = false;
+            for ctrl in &poly.points {
+                if ctrl.same(&p)? {
+                    member = true;
+                    break;
+                }
+            }
+            ensure!(
+                member && !grounded.contains(&id),
+                "Unknown or duplicate spatial ground"
+            );
+            grounded.push(id);
+            ensure!(
+                table
+                    .insert(
+                        key(&rule)?,
+                        (rule, json!({"type":83965952,"point":key(&p)?}))
+                    )
+                    .is_none(),
+                "Duplicate ground identity"
+            );
+            continue;
+        }
+        ensure!(
+            rule.int("Type")? == 83942144,
+            "Additional spatial constraint"
+        );
+        let p = rule.obj("EntityOne")?;
+        ensure!(
+            rule.obj("EntityTwo")?.same(curve)?,
+            "Different spatial incidence"
+        );
+        let id = p.identity()?;
+        let j = ends
+            .iter()
+            .position(|known| known == &id)
+            .context("Missing endpoint incidence")?;
+        ends.swap_remove(j);
+        ensure!(
+            table
+                .insert(
+                    key(&rule)?,
+                    (rule, json!({"type":83942144,"point":key(&p)?}))
+                )
+                .is_none(),
+            "Duplicate spatial constraint"
+        );
+    }
+    ensure!(ends.is_empty(), "Missing endpoint incidence");
+    let dims = group(sketch, "DimensionConstraints3D")?;
+    ensure!(dims.len() <= 64, "Too many control dimensions");
+    let controls = poly.points.iter().map(key).collect::<Result<Vec<_>>>()?;
+    for dim in &dims {
+        ensure!(dim.int("Type")? == 83971328, "Expected a 3D point distance");
+        let a = key(&dim.obj("PointOne")?)?;
+        let b = key(&dim.obj("PointTwo")?)?;
+        ensure!(
+            a != b && controls.contains(&a) && controls.contains(&b),
+            "3D distance must join two controls"
+        );
+        let parameter = dim.obj("Parameter")?;
+        let driven = dim.flag("Driven")?;
+        let mut signature = json!({"type":83971328, "points":[a,b], "driven":driven,
+            "parameter":parameter.text("Name")?, "value":parameter.number("Value")?});
+        if !driven {
+            signature["expression"] = json!(parameter.text("Expression")?);
+        }
+        ensure!(
+            table.insert(key(dim)?, (dim.clone(), signature)).is_none(),
+            "Duplicate control dimension"
+        );
+    }
+    Ok((table, dims.len()))
 }
 
 struct Guard {
@@ -88,6 +242,9 @@ struct State {
     vertices: BTreeMap<String, Guard>,
     protected: BTreeMap<String, Value>,
     constraints: BTreeMap<String, (Obj, Value)>,
+    attachments: Option<sketch_guard::RuleTable>,
+    lengths: sketch_guard::RuleTable,
+    linked: sketch_guard::RuleTable,
     state: Value,
 }
 impl State {
@@ -109,8 +266,15 @@ impl State {
         // omit a point ground. Prefer the full parent table. Existing
         // inspection and insertion can use their per-entity fallback.
         // Reshaping requires complete parent bindings for planar curves.
-        let (constraints, dims) = sketch_constraints(&sketch, spatial)?;
-        let inverse = (!spatial).then(|| planar_bindings(&constraints));
+        let (constraints, dims, internal) = match sketch_constraints(&sketch, spatial) {
+            Ok((table, count)) => (table, count, false),
+            Err(e) if spatial && format!("{e:#}").contains("scode 0x8000ffff") => {
+                let (rules, count) = lone_spatial_polygon(&sketch, &spline, &poly)?;
+                (rules, count, true)
+            }
+            Err(e) => return Err(e),
+        };
+        let inverse = (!spatial || internal || dims > 0).then(|| operand_bindings(&constraints));
         let incomplete_bindings = match &inverse {
             Some(Err(e)) => Some(format!("{e:#}")),
             _ => None,
@@ -131,6 +295,7 @@ impl State {
         let controls = poly.points.len();
         let mut vertices = BTreeMap::new();
         let mut protected = BTreeMap::new();
+        let mut shared_curves = BTreeMap::new();
         let mut coords = vec![];
         let mut point_keys = vec![];
         let mut ends = Vec::new();
@@ -167,7 +332,9 @@ impl State {
                     }
                 }
                 if !owned {
-                    shared.push(key(&entity)?)
+                    let binding = key(&entity)?;
+                    shared.push(binding.clone());
+                    shared_curves.insert(binding, entity);
                 }
             }
             shared.sort();
@@ -237,9 +404,58 @@ impl State {
             "constraints":constraints.len(),"dimensions":dims,"constraints_hash":references::hash(&serde_json::to_vec(&signatures)?),
             "spline_constraints":bindings(&spline,&spline_key).context("Read constraints on control spline")?,"length_mm":length,
             "native_parameter_range":range,"source":source,"blockers":blockers,"can_insert":blockers.is_empty()});
+        if internal {
+            state["spatial_guard"] = json!(
+                "Single control polygon with two endpoint incidences, optional point grounds and control-to-control distances and one inaccessible internal slot. Rechecked after each edit."
+            );
+        }
+        // Include the external endpoints and dimension operands in the
+        // fingerprint. Unsupported attachments stay inspectable but block
+        // the binding-preserving edit mode.
+        let attachments = if protected.len() > 2 {
+            match attachments::capture(&vertices, &protected, &constraints, &shared_curves, spatial)
+            {
+                Ok(map) => {
+                    let locked_associations = map
+                        .iter()
+                        .map(|(k, (_, v))| (k, v))
+                        .collect::<BTreeMap<_, _>>();
+                    state["bindings_hash"] =
+                        json!(references::hash(&serde_json::to_vec(&locked_associations)?));
+                    Some(map)
+                }
+                Err(e) => {
+                    state["bindings_blocker"] = json!(format!("{e:#}"));
+                    None
+                }
+            }
+        } else {
+            Some(BTreeMap::new())
+        };
+        let mut lengths = attachments
+            .as_ref()
+            .map(|held| lengths::capture(x, held))
+            .unwrap_or_default();
+        if !lengths.is_empty() {
+            state["user_lengths"] = json!(lengths.values().map(|(_, row)| row).collect::<Vec<_>>());
+        }
+        let mut all = lengths.clone();
+        let linked = attachments
+            .as_ref()
+            .and_then(|held| lengths::connected(x, held, &mut all).ok())
+            .unwrap_or_default();
+        if !linked.is_empty() {
+            lengths = all;
+            state["linked_dimensions"] = json!(linked.values().map(|(_, r)| r).collect::<Vec<_>>());
+            state["linked_user_lengths"] =
+                json!(lengths.values().map(|(_, r)| r).collect::<Vec<_>>());
+        }
         state["fingerprint"] = json!(references::hash(&serde_json::to_vec(&state)?));
         Ok(Self {
             incomplete_bindings,
+            attachments,
+            lengths,
+            linked,
             sketch,
             spline,
             controls,
@@ -314,6 +530,7 @@ impl State {
             );
         }
         if added == 0 {
+            lengths::confirm(self, after, &[])?;
             ensure!(
                 self.state == after.state,
                 "Control spline state not restored"
@@ -352,6 +569,12 @@ pub fn inspect_control_spline(a: &Obj, p: ReadControlSpline) -> Result<Value> {
         NurbsSource::Spatial(n) => n.verify(&g),
     });
     let mut report = before.state;
+    if report["user_lengths"].is_null() {
+        report["user_lengths"] = json!([]);
+    }
+    if let Some(held) = before.attachments.as_ref() {
+        report["point_dimensions"] = attachments::distances(held, &report["control_keys"])?;
+    }
     match audit {
         Ok(a) => report["audit"] = a,
         Err(e) => {

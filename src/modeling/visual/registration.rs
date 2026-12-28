@@ -115,6 +115,12 @@ pub(super) struct Registration {
     pub(super) background: Option<[u8; 3]>,
 }
 impl Registration {
+    pub(super) fn current_point(&self, [x, y]: P2) -> P2 {
+        match self.mapping {
+            Some(map) => map.at(x, y),
+            None => [x + self.shift[0] as f64, y + self.shift[1] as f64],
+        }
+    }
     pub(super) fn find(
         a: &View,
         b: &View,

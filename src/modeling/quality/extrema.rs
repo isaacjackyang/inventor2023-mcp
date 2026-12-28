@@ -6,6 +6,7 @@ mod bezier;
 mod enclosure_tests;
 mod interval;
 mod native;
+mod radial;
 mod search;
 pub use native::ExtremaBounds;
 request!(BodyExtrema {
@@ -270,7 +271,7 @@ pub fn body_extrema(p: BodyExtrema) -> Result<Value> {
             };
         }
         let curvature=curve_extrema(&b,probes,t)?;
-        let bounds=p.bounds.as_ref().map(|q|q.run(a,&b,angle)).transpose()?;
+        let bounds=p.bounds.as_ref().map(|q|q.run(a,&b,angle,p.source.path.as_deref())).transpose()?;
         ensure!(version==c.text("ModelGeometryVersion")?,"Body changed during analysis");
         let mut out=json!({"body":p.body,"geometry_version":version,"chord_mm":t,"kernel":kernel,"wall":walls,"curvature":curvature,
             "validity_scope":"Level 7 includes face-to-face checks. A failure can also indicate other defects. No automatic writes."});

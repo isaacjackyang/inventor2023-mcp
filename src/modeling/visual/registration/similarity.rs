@@ -5,7 +5,7 @@ use super::*;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Similarity {
     /// Matched reference/current pixel centers [x,y,u,v]. Supply 3..32 non-collinear pairs for manual calibration. Omit for automatic matching.
-    pairs: Option<Vec<[f64; 4]>>,
+    pub(in crate::modeling::visual) pairs: Option<Vec<[f64; 4]>>,
     /// Maximum pair residual in pixels, default 0.75 (explicit pairs only).
     residual_px: Option<f64>,
     /// Stable region [left,top,width,height] in reference coordinates (automatic only).
@@ -185,7 +185,7 @@ struct Level {
 }
 impl Level {
     fn new(img: &View) -> Self {
-        Self {
+        let mut level = Self {
             w: img.w,
             h: img.h,
             pixels: img
@@ -194,6 +194,82 @@ impl Level {
                 .map(|&[r, g, b]| 0.299 * r as f32 + 0.587 * g as f32 + 0.114 * b as f32)
                 .collect(),
             valid: Vec::new(),
+        };
+        level.suppress_outlines(img);
+        level
+    }
+
+    // Preselection can draw a saturated stroke across the actual boundary
+    // and tint its interior. Align the two shoulders' transition at the
+    // stroke centre, not at the stronger (usually outer) contrast peak.
+    // Work only in the registration pyramid: all reported RGB changes
+    // still use the original image, including the highlight itself.
+    fn suppress_outlines(&mut self, img: &View) {
+        let chroma = |p: [u8; 3]| p[0].max(p[1]).max(p[2]) - p[0].min(p[1]).min(p[2]);
+        let saturation: Vec<_> = img.rgb.iter().copied().map(chroma).collect();
+        if !saturation.iter().any(|&s| s >= 180) {
+            return;
+        }
+        let coverage = |pixel: [u8; 3], base: [u8; 3], ink: [u8; 3]| -> Option<f32> {
+            let v = std::array::from_fn::<_, 3, _>(|i| f32::from(ink[i]) - f32::from(base[i]));
+            let d = std::array::from_fn::<_, 3, _>(|i| f32::from(pixel[i]) - f32::from(base[i]));
+            let alpha = v.iter().zip(d).map(|(v, d)| v * d).sum::<f32>()
+                / v.iter().map(|v| v * v).sum::<f32>();
+            ((0.0..=1.05).contains(&alpha) && (0..3).all(|i| (v[i] * alpha - d[i]).abs() <= 12.))
+                .then_some(alpha.min(1.))
+        };
+        let original = self.pixels.clone();
+        for (width, height, step, row) in [(img.w, img.h, 1, img.w), (img.h, img.w, img.w, 1)] {
+            for y in 0..height {
+                let at = |x: usize| y * row + x * step;
+                let mut x = 0;
+                while x < width {
+                    if saturation[at(x)] <= 56 {
+                        x += 1;
+                        continue;
+                    }
+                    let start = x;
+                    let mut peak = x;
+                    while x < width && saturation[at(x)] > 56 {
+                        if saturation[at(x)] > saturation[at(peak)] {
+                            peak = x;
+                        }
+                        x += 1;
+                    }
+                    if start == 0
+                        || x == width
+                        || !(2..=6).contains(&(x - start))
+                        || saturation[at(peak)] < 180
+                    {
+                        continue;
+                    }
+                    let (left, right) = (at(start - 1), at(x));
+                    let (a, b) = (original[left], original[right]);
+                    if (a - b).abs() < 16. {
+                        continue;
+                    }
+                    let ink = img.rgb[at(peak)];
+                    let Some(first) = coverage(img.rgb[at(start)], img.rgb[left], ink) else {
+                        continue;
+                    };
+                    let Some(last) = coverage(img.rgb[at(x - 1)], img.rgb[right], ink) else {
+                        continue;
+                    };
+                    if (start + 1..x - 1).any(|k| {
+                        img.rgb[at(k)]
+                            .iter()
+                            .zip(ink)
+                            .any(|(&v, c)| v.abs_diff(c) > 12)
+                    }) {
+                        continue;
+                    }
+                    let center = ((start + x - 1) as f32 + last - first) * 0.5;
+                    for k in start..x {
+                        let t = (k as f32 + 0.5 - center).clamp(0., 1.);
+                        self.pixels[at(k)] = a + (b - a) * t;
+                    }
+                }
+            }
         }
     }
     fn down(&self) -> Self {

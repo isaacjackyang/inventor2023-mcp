@@ -2,6 +2,10 @@
 //! Never give a client-supplied output path or row snapshot directly to COM.
 use super::*;
 mod batch;
+mod multi;
+mod routes;
+pub use multi::*;
+pub use routes::*;
 mod switch;
 use crate::com::Dispatch;
 pub use batch::*;

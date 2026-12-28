@@ -264,6 +264,13 @@ impl FilletRule {
             .flat_map(|r| r.adjacent.iter().flatten())
             .filter_map(|f| f.feature.as_ref())
     }
+    fn whole_side(&self) -> Option<EdgeSide> {
+        if self.groups.len() == 1 {
+            self.all_side(0)
+        } else {
+            None
+        }
+    }
     fn all_side(&self, i: usize) -> Option<EdgeSide> {
         let group = &self.groups[i];
         if self.expand_tangent.unwrap_or(false)

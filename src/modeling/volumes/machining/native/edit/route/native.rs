@@ -10,6 +10,7 @@ struct Vertex {
     center: bool,
     pin: bool,
     ground: Option<Obj>,
+    alignments: Vec<Obj>,
     target: Obj,
 }
 impl Vertex {
@@ -28,6 +29,7 @@ impl Vertex {
             center,
             pin: center,
             ground: None,
+            alignments: Vec::new(),
             target,
         })
     }
@@ -53,9 +55,21 @@ impl Vertex {
         }
         let cs = self.point.obj("Constraints")?;
         let mut pairs = 0;
+        let mut links: Vec<_> = self.alignments.iter().collect();
         for i in 1..=cs.int("Count")? {
             let item = cs.item(i)?;
             let kind = item.int("Type")?;
+            if matches!(kind, 83902464 | 83904256 | 83906304) {
+                let mut hit = None;
+                for (i, link) in links.iter().enumerate() {
+                    if item.same(link)? {
+                        hit = Some(i);
+                        break;
+                    }
+                }
+                links.swap_remove(hit.context("Unexpected sweep alignment or three-point angle")?);
+                continue;
+            }
             if kind == 83905792 {
                 let mut matched = None;
                 for (i, dim) in distances.iter().enumerate() {
@@ -87,6 +101,10 @@ impl Vertex {
         ensure!(
             distances.is_empty(),
             "Distance must constrain both path endpoints"
+        );
+        ensure!(
+            links.is_empty(),
+            "Missing native alignment or angular incidence on sweep point"
         );
         ensure!(pairs == self.owners.len(), "Missing native point incidence");
         Ok(
@@ -283,47 +301,40 @@ pub(in crate::modeling::volumes::machining::native::edit) fn apply(
     };
     let def = f.obj("Definition")?;
     let mut guard = rebuild::route_history(x.c, f)?;
-    let mut jobs = vec![];
-    if p.is_some() {
-        let native = def.obj("Path")?;
-        if g.is_none()
-            && guide.is_none()
-            && let [leg] = path.as_slice()
+    type Write = Box<dyn FnOnce() -> Result<()>>;
+    let mut jobs: Vec<(&str, Write)> = vec![];
+    for (role, field, specs, chain) in [
+        ("path", "Path", p, Some(path)),
+        ("guide", "GuideRail", g, guide.as_ref()),
+    ] {
+        let Some(edits) = specs else { continue };
+        let legs = chain.context("Missing sweep chain")?;
+        let native = def.obj(field)?;
+        if guide.is_none()
+            && g.is_none()
+            && let [leg] = legs.as_slice()
             && leg.source.assembly_line()
             && driven::apply(x, f, &native, leg, &mut guard, approved)?
         {
             return Ok(guard);
         }
-        if guide.is_none()
-            && g.is_none()
-            && path.len() >= 2
-            && path
+        if (legs.len() >= 2 || guide.is_some())
+            && legs
                 .iter()
                 .all(|l| l.source.assembly_line() || l.source.assembly_arc())
-            && let Some(edits) = p
-            && driven::chain::apply(x, f, &native, (path, edits), &mut guard, approved)?
+            && let Some(write) =
+                driven::chain::prepare(x, f, &native, (legs, edits), &mut guard[role])?
         {
-            return Ok(guard);
+            jobs.push((role, Box::new(write)));
+        } else {
+            let mut job = Chain::inspect(x, f, &native, legs)?;
+            guard[role] = job.guard.take();
+            jobs.push((role, Box::new(move || job.write())));
         }
-        jobs.push(("path", Chain::inspect(x, f, &native, path)?));
-    }
-    if g.is_some() {
-        jobs.push((
-            "guide",
-            Chain::inspect(
-                x,
-                f,
-                &def.obj("GuideRail")?,
-                guide.as_ref().context("Missing guide")?,
-            )?,
-        ));
-    }
-    for (key, job) in &mut jobs {
-        guard[*key] = job.guard.take();
     }
     if live::authorize_route(approved, &guard)? {
         for (key, job) in jobs {
-            job.write().with_context(|| format!("Resize {key}"))?;
+            job().with_context(|| format!("Resize {key}"))?;
         }
     }
     Ok(guard)

@@ -4,13 +4,43 @@ use super::*;
 mod curves;
 mod groups;
 mod linked;
+
+/// Read and invert only the local length grammar shared by sweep and IPT
+/// features. Keep any COM validation and writes at the caller.
+pub(in crate::modeling) fn linked_plastic_value(
+    driver: &str,
+    formula: &str,
+    value_mm: f64,
+) -> Result<f64> {
+    linked::system_value(&[(driver.to_owned(), value_mm)], formula)
+}
+pub(in crate::modeling) fn linked_plastic_length(
+    driver: &str,
+    formula: &str,
+    value_mm: f64,
+    target_mm: f64,
+) -> Result<f64> {
+    linked_plastic_value(driver, formula, value_mm)?;
+    let expression = (formula.trim() != driver).then_some(formula);
+    let next = linked::sweep_goals(driver, [(expression, target_mm)])?;
+    let verified = linked_plastic_value(driver, formula, next)?;
+    ensure!(
+        (verified - target_mm).abs() < 1e-7,
+        "Dependent plastic distance lost precision"
+    );
+    Ok(next)
+}
+
 pub use groups::*;
 use linked::{Dimension, DistanceWrite, UserParameter, UserWrite};
+mod limits;
 mod live;
+use limits::RevolveLimit;
 mod nodes;
 mod rebuild;
 mod route;
 mod sector;
+mod stops;
 use sector::RevolveFrame;
 mod spline;
 use crate::modeling::nurbs::sweep_shape::SplineGeometry;
@@ -18,8 +48,9 @@ use route::SegmentSize;
 use spline::SplineEdit;
 mod transition;
 mod xy;
+use curves::Leg;
+pub(in crate::modeling::volumes::machining) use curves::Pick;
 pub use curves::{CutCurves, assembly_cut_curves};
-use curves::{Leg, Pick};
 const EPS: f64 = 1e-5;
 request!(CutEditPlan{
     source:EditSource,
@@ -67,6 +98,12 @@ pub struct State {
 #[derive(Serialize, Deserialize, JsonSchema, Clone)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 enum Definition {
+    RevolvePlanes {
+        stops: Box<stops::Planes>,
+    },
+    RevolveLimit {
+        extent: RevolveLimit,
+    },
     Revolve {
         extent: Angular,
         independent: bool,
@@ -136,6 +173,20 @@ pub struct Relocate {
 #[derive(Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Change {
+    /// Rotate the original dedicated radial stop planes, preserving the IAM
+    /// to-face or from-to feature. Signed degrees about the sketch line from
+    /// the centroid ray. Supply from_deg only for existing from-to stops.
+    RevolvePlanes {
+        geometry_version: String,
+        from_deg: Option<f64>,
+        to_deg: f64,
+    },
+    /// Rebind an existing native to-face or from-to IAM revolution.
+    /// Use geometry_version and face indices from the current assembly.
+    RevolveLimit {
+        extent: RevolveLimit,
+        geometry_version: String,
+    },
     /// Move an existing IAM revolve cut with its in-sketch axis. Bounds increase
     /// by the right-hand rule about the oriented line, in degrees. The zero ray
     /// points towards the current section centroid unless explicitly specified.

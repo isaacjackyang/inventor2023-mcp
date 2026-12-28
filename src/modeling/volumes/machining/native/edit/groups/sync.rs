@@ -24,6 +24,32 @@ pub struct HoleSyncSpec {
     occurrence: String,
     /// Unique pairs in write order. Unchanged values are skipped.
     bindings: Vec<Binding>,
+    /// Additional participating IPT occurrences in transfer order. All
+    /// sources are read and pinned before the first IAM parameter write.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    additional_sources: Vec<AdditionalSource>,
+    /// Optional expressions evaluated simultaneously on raw source values.
+    /// Each target name identifies its paired IPT length, not an IAM lookup.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    transfers: Vec<Transfer>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct AdditionalSource {
+    occurrence: String,
+    bindings: Vec<Binding>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct Transfer {
+    /// Bound target to receive the result. Include this name in inputs.
+    target: String,
+    /// Exact target aliases of all IPT lengths read by the expression.
+    inputs: Vec<String>,
+    /// Supported length arithmetic, including sqrt(A * A + B * B).
+    expression: String,
 }
 
 #[derive(Serialize, Deserialize, JsonSchema)]
@@ -35,7 +61,7 @@ struct Binding {
     target: String,
 }
 
-#[derive(Serialize, PartialEq)]
+#[derive(Clone, Serialize, PartialEq)]
 struct PartLength {
     name: String,
     key: String,
@@ -67,30 +93,100 @@ struct DriverSource {
 }
 
 impl HoleSyncSpec {
+    fn sources(&self) -> impl Iterator<Item = (&str, &[Binding])> {
+        std::iter::once((self.occurrence.as_str(), self.bindings.as_slice())).chain(
+            self.additional_sources
+                .iter()
+                .map(|s| (s.occurrence.as_str(), s.bindings.as_slice())),
+        )
+    }
+
     fn validate(&self) -> Result<()> {
         selected(&self.features)?;
-        check::label(&self.occurrence)?;
         ensure!(
-            (1..=16).contains(&self.bindings.len()),
-            "Provide 1 to 16 length bindings"
+            self.additional_sources.len() < 16
+                && self.transfers.len() <= 16
+                && (1..=16).contains(&self.sources().map(|(_, b)| b.len()).sum::<usize>()),
+            "Provide 1 to 16 length bindings in total"
         );
-        let mut sources = BTreeSet::new();
+        let mut occurrences = BTreeSet::new();
         let mut targets = BTreeSet::new();
-        for b in &self.bindings {
-            check::label(&b.source)?;
-            check::label(&b.target)?;
+        for (occurrence, bindings) in self.sources() {
+            check::label(occurrence)?;
             ensure!(
-                sources.insert(b.source.to_lowercase()),
-                "Duplicate sync source {}",
-                b.source
+                !bindings.is_empty() && occurrences.insert(occurrence.to_lowercase()),
+                "Group all bindings for each IPT occurrence into one nonempty list"
             );
+            let mut sources = BTreeSet::new();
+            for b in bindings {
+                check::label(&b.source)?;
+                check::label(&b.target)?;
+                ensure!(
+                    sources.insert(b.source.to_lowercase()),
+                    "Duplicate sync source {}",
+                    b.source
+                );
+                ensure!(
+                    targets.insert(b.target.to_lowercase()),
+                    "Duplicate sync target {}",
+                    b.target
+                );
+            }
+        }
+        let mut seen = BTreeSet::new();
+        for t in &self.transfers {
             ensure!(
-                targets.insert(b.target.to_lowercase()),
-                "Duplicate sync target {}",
-                b.target
+                seen.insert(t.target.to_lowercase())
+                    && targets.contains(&t.target.to_lowercase())
+                    && t.inputs.contains(&t.target)
+                    && t.inputs.len() <= targets.len(),
+                "Unknown, repeated or disconnected hole transfer target"
             );
         }
         Ok(())
+    }
+
+    // Evaluate against one immutable binding table. A transfer cannot depend
+    // on a previous write or read an undeclared participant parameter.
+    fn values(&self, drivers: &[PartLength]) -> Result<BTreeMap<String, f64>> {
+        let bindings = self.sources().flat_map(|(_, b)| b).collect::<Vec<_>>();
+        ensure!(bindings.len() == drivers.len(), "Missing source parameter");
+        let mut raw = BTreeMap::new();
+        for (binding, driver) in bindings.into_iter().zip(drivers) {
+            ensure!(
+                binding.source == driver.name
+                    && driver.value_mm.is_finite()
+                    && driver.value_mm > EPS
+                    && raw
+                        .insert(binding.target.clone(), driver.value_mm)
+                        .is_none(),
+                "Invalid source value for {}",
+                binding.source
+            );
+        }
+        let mut result = raw.clone();
+        for transfer in &self.transfers {
+            let args = transfer
+                .inputs
+                .iter()
+                .map(|name| {
+                    Ok((
+                        name.clone(),
+                        *raw.get(name)
+                            .context("Expected an exact bound source alias")?,
+                    ))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let mm = linked::system_value(&args, &transfer.expression)?;
+            ensure!(
+                mm.is_finite() && mm > EPS,
+                "Transfer must yield a positive length"
+            );
+            *result
+                .get_mut(&transfer.target)
+                .context("Unknown target alias")? = mm;
+        }
+        Ok(result)
     }
 
     fn writes(
@@ -98,27 +194,20 @@ impl HoleSyncSpec {
         state: &HoleNetwork,
         drivers: &[PartLength],
     ) -> Result<Option<Vec<LengthWrite>>> {
-        let participant = OccPath(vec![self.occurrence.clone()]);
-        ensure!(
-            state
-                .groups
-                .iter()
-                .all(|g| g.participants.contains(&participant)),
-            "Expected a participating top-level IPT occurrence"
-        );
-        ensure!(
-            self.bindings.len() == drivers.len(),
-            "Missing source parameter"
-        );
-        let mut writes = Vec::new();
-        for (binding, driver) in self.bindings.iter().zip(drivers) {
+        for (occurrence, _) in self.sources() {
+            let participant = OccPath(vec![occurrence.to_owned()]);
             ensure!(
-                binding.source == driver.name
-                    && driver.value_mm.is_finite()
-                    && driver.value_mm > EPS,
-                "Invalid source value for {}",
-                binding.source
+                state
+                    .groups
+                    .iter()
+                    .all(|g| g.participants.contains(&participant)),
+                "Expected a participating top-level IPT occurrence"
             );
+        }
+        let values = self.values(drivers)?;
+        let mut writes = Vec::new();
+        for binding in self.sources().flat_map(|(_, b)| b) {
+            let mm = values[&binding.target];
             let target = state
                 .user_parameters
                 .iter()
@@ -129,10 +218,10 @@ impl HoleSyncSpec {
                         binding.target
                     )
                 })?;
-            if (driver.value_mm - target.value_mm).abs() > EPS {
+            if (mm - target.value_mm).abs() > EPS {
                 writes.push(LengthWrite {
                     name: target.name.clone(),
-                    value_mm: driver.value_mm,
+                    value_mm: mm,
                 });
             }
         }
@@ -141,8 +230,8 @@ impl HoleSyncSpec {
 }
 
 impl DriverSource {
-    fn read(x: &Ctx<'_>, spec: &HoleSyncSpec) -> Result<Self> {
-        let path = OccPath(vec![spec.occurrence.clone()]);
+    fn read(x: &Ctx<'_>, occurrence: &str, bindings: &[Binding]) -> Result<Self> {
+        let path = OccPath(vec![occurrence.to_owned()]);
         let occ = path
             .resolve(x.c)
             .context("Expected a participating top-level IPT occurrence")?;
@@ -187,10 +276,10 @@ impl DriverSource {
         let geometry_version = c.text("ModelGeometryVersion")?;
         let users = c.obj("Parameters")?.obj("UserParameters")?;
         let uom = doc.obj("UnitsOfMeasure")?;
-        let graph = graph::read(&users, &uom, &spec.bindings)
+        let graph = graph::read(&users, &uom, bindings)
             .context("Expected an independent IPT user length or a verified length formula")?;
         let source = Self {
-            occurrence: spec.occurrence.clone(),
+            occurrence: occurrence.to_owned(),
             occurrence_key: live::key(&occ)?,
             sha256: files::digest(Path::new(&path))?,
             path,
@@ -211,7 +300,29 @@ impl DriverSource {
         );
         Ok(source)
     }
+}
 
+#[derive(PartialEq)]
+struct Sources(Vec<DriverSource>);
+impl Sources {
+    fn read(x: &Ctx<'_>, spec: &HoleSyncSpec) -> Result<Self> {
+        let items = spec
+            .sources()
+            .map(|(name, bindings)| DriverSource::read(x, name, bindings))
+            .collect::<Result<Vec<_>>>()?;
+        let mut keys = BTreeSet::new();
+        ensure!(
+            !items.is_empty() && items.iter().all(|s| keys.insert(&s.occurrence_key)),
+            "Duplicate source occurrence identity"
+        );
+        Ok(Self(items))
+    }
+    fn report(&self, dest: &mut Value) {
+        dest["source"] = json!(self.0[0]);
+        if self.0.len() > 1 {
+            dest["additional_sources"] = json!(&self.0[1..]);
+        }
+    }
     fn verify(&self, x: &Ctx<'_>, spec: &HoleSyncSpec) -> Result<()> {
         ensure!(
             *self == Self::read(x, spec)?,
@@ -223,7 +334,7 @@ impl DriverSource {
 
 struct Prepared {
     review: desktop::Review,
-    source: DriverSource,
+    source: Sources,
     writes: Vec<LengthWrite>,
 }
 
@@ -250,10 +361,14 @@ fn prepare(x: &Ctx<'_>, id: &str, spec: &HoleSyncSpec) -> Result<Prepared> {
     );
     // A trial uses a different filename for the byte-identical temporary IAM.
     let iam_sha256 = files::digest(&files::path(x.d, "iam")?)?;
-    let source = DriverSource::read(x, spec)?;
-    let (mut review, writes) = desktop::review_with(x, id, &spec.features, |state| {
-        spec.writes(state, &source.parameters)
-    })?;
+    let source = Sources::read(x, spec)?;
+    let drivers = source
+        .0
+        .iter()
+        .flat_map(|s| s.parameters.iter().cloned())
+        .collect::<Vec<_>>();
+    let (mut review, writes) =
+        desktop::review_with(x, id, &spec.features, |state| spec.writes(state, &drivers))?;
     source.verify(x, spec)?;
     let writes = writes.unwrap_or_default();
     let report = &mut review.analysis.report;
@@ -266,11 +381,13 @@ fn prepare(x: &Ctx<'_>, id: &str, spec: &HoleSyncSpec) -> Result<Prepared> {
         features.len() == spec.features.len()
             && features
                 .iter()
-                .all(|f| f["participants"].as_array().is_some_and(|keys| keys
-                    .iter()
-                    .filter(|k| k.as_str() == Some(source.occurrence_key.as_str()))
-                    .count()
-                    == 1)),
+                .all(|f| f["participants"]
+                    .as_array()
+                    .is_some_and(|keys| source.0.iter().all(|part| keys
+                        .iter()
+                        .filter(|k| k.as_str() == Some(part.occurrence_key.as_str()))
+                        .count()
+                        == 1))),
         "Expected a participating top-level IPT occurrence"
     );
     report
@@ -278,7 +395,10 @@ fn prepare(x: &Ctx<'_>, id: &str, spec: &HoleSyncSpec) -> Result<Prepared> {
         .context("Missing native group report")?
         .remove("fingerprint");
     report["iam_sha256"] = json!(iam_sha256);
-    report["source"] = json!(source);
+    source.report(report);
+    if !spec.transfers.is_empty() {
+        report["transfer_results_mm"] = json!(spec.values(&drivers)?);
+    }
     report["sync"] = json!(spec);
     report["hole_scope"] = scope;
     report["writes"] = json!(writes);
@@ -323,7 +443,7 @@ fn execute(x: &Ctx<'_>, p: &HoleGroupSync, r: Prepared) -> Result<Value> {
     };
     let mut result = desktop::apply_checked(x, &edit, review, || source.verify(x, &p.sync))?;
     source.verify(x, &p.sync)?;
-    result["source"] = json!(source);
+    source.report(&mut result);
     result["source_verified"] = json!(true);
     result["writes"] = json!(edit.writes);
     result["in_sync"] = json!(true);
@@ -441,6 +561,50 @@ mod tests {
             );
         }
         assert!(sync.writes(end, &drivers)?.is_none());
+        Ok(())
+    }
+
+    #[test]
+    fn two_part_sources_use_raw_aliases_and_review_all_participants() -> Result<()> {
+        let (mut sync, mut state, drivers) = fixture()?;
+        let other = sync.bindings.pop().unwrap();
+        sync.additional_sources.push(AdditionalSource {
+            occurrence: "Plate:1".into(),
+            bindings: vec![other],
+        });
+        let inputs = vec!["MCP_Span".to_owned(), "MCP_Gap".to_owned()];
+        sync.transfers = vec![
+            Transfer {
+                target: inputs[0].clone(),
+                inputs: inputs.clone(),
+                expression: "sqrt(MCP_Span * MCP_Span + MCP_Gap * MCP_Gap)".into(),
+            },
+            Transfer {
+                target: inputs[1].clone(),
+                inputs: inputs.clone(),
+                expression: "MCP_Span - MCP_Gap / 2 ul".into(),
+            },
+        ];
+        sync.validate()?;
+        assert!(sync.writes(&state, &drivers).is_err());
+        for g in &mut state.groups {
+            g.participants.push(OccPath(vec!["Plate:1".into()]));
+        }
+        let values = sync.values(&drivers)?;
+        assert!((values["MCP_Span"] - 16_f64.hypot(8.)).abs() < EPS);
+        assert_eq!(values["MCP_Gap"], 12.);
+        let writes = sync.writes(&state, &drivers)?.unwrap();
+        assert_eq!(writes[0].name, "MCP_Span");
+        assert_eq!(writes[0].value_mm, values["MCP_Span"]);
+        sync.transfers[0].expression = "MCP_Span".into();
+        assert!(sync.values(&drivers).is_err());
+        sync.transfers[0].expression = "MCP_Span + Unbound".into();
+        assert!(sync.values(&drivers).is_err());
+        sync.transfers[0].inputs.remove(0);
+        assert!(sync.validate().is_err());
+        sync.transfers.clear();
+        sync.additional_sources[0].occurrence = "stock:1".into();
+        assert!(sync.validate().is_err());
         Ok(())
     }
 

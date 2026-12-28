@@ -58,8 +58,26 @@ pub fn rule_fillet_saved(a: &Obj, p: RuleStored) -> Result<Value> {
     let c = d.obj("ComponentDefinition")?;
     let f = named(&c, &p.name)?;
     let record = stored(&f)?;
+    let native_sets=(||->Result<Vec<Value>>{
+        ensure!(!f.flag("Suppressed")?,"Suppressed fillet");
+        let def=f.obj("FilletDefinition")?;
+        let n=def.int("EdgeSetCount")?;
+        ensure!((1..=128).contains(&n),"No readable constant radius sets");
+        (1..=n).map(|i|{
+            let set=def.indexed("EdgeSetItem",i)?;
+            let side=match (set.flag("AllRounds")?,set.flag("AllFillets")?){
+                (true,false)=>"convex",
+                (false,true)=>"concave",
+                (false,false)=>"explicit",
+                _=>bail!("Conflicting propagation flags")
+            };
+            let r=set.obj("Radius")?.number("Value")?*10.;
+            ensure!(r.is_finite()&&r>0.,"Invalid native radius");
+            Ok(json!({"group":i,"selection":side,"radius_mm":r,"reported_edges":set.obj("Edges").and_then(|o|o.int("Count")).ok()}))
+        }).collect()
+    })().ok();
     Ok(
-        json!({"geometry_version":c.text("ModelGeometryVersion")?,"binding_sha256":native_watch::binding(&f,&record)?,"record":record,"health":f.int("HealthStatus")?,"suppressed":f.flag("Suppressed")?,"scope":"Selection at the last MCP build. Use rule_fillet_review to re-evaluate upstream geometry."}),
+        json!({"geometry_version":c.text("ModelGeometryVersion")?,"binding_sha256":native_watch::binding(&f,&record)?,"record":record,"native_sets":native_sets,"health":f.int("HealthStatus")?,"suppressed":f.flag("Suppressed")?,"scope":"Selection at the last MCP build. Use rule_fillet_review to re-evaluate upstream geometry."}),
     )
 }
 impl FilletRule {
@@ -70,7 +88,8 @@ impl FilletRule {
                 && !f.flag("Suppressed")?
                 && !f.flag("AutomaticEdgeChain")?
                 && f.flag("PreserveAllFeatures")? == self.preserve.unwrap_or(false)
-                && f.flag("SmoothRadiusTransition")? == self.smooth.unwrap_or(true),
+                && f.flag("SmoothRadiusTransition")?
+                    == self.smooth.unwrap_or_else(|| self.whole_side().is_none()),
             "Unexpected fillet definition: name={}, health={}, suppressed={}, chain={}, preserve={}, smooth={}",
             f.text("Name")?,
             f.int("HealthStatus")?,
@@ -117,36 +136,61 @@ impl FilletRule {
         let before = body.volume_cm3()? * 1000.;
         let all = x.features()?.obj("FilletFeatures")?;
         let count = all.int("Count")?;
-        let def = all.make("CreateFilletDefinition", vec![])?;
-        for (i, g) in self.groups.iter().enumerate() {
-            let edges = if let Some(key) = self.all_side(i).and_then(EdgeSide::collection) {
-                body.obj(key)?
-            } else {
-                x.edges(self.body, &r.groups[i])?
-            };
+        let f = if let Some(side) = self.whole_side() {
+            // In 2023 AddConstantRadiusEdgeSet snapshots the current edges.
+            // AddSimple requires its dedicated flags and has no smooth option.
+            // No seeds: a later feature rebuild must discover the edges anew.
+            let edges = body.obj(side.collection().context("Missing edge side")?)?;
             ensure!(
-                edges.int("Count")? as usize == r.groups[i].len(),
-                "Native edge count changed"
+                edges.int("Count")? as usize == r.groups[0].len()
+                    && x.c.obj("SurfaceBodies")?.int("Count")? == 1,
+                "Whole-side propagation requires one verified solid"
             );
-            let set = def.make(
-                "AddConstantRadiusEdgeSet",
-                vec![edges.as_arg(), (g.radius_mm / 10.).into()],
-            )?;
-            if let Some(v) = g.curvature {
-                set.set("ContinuityType", if v { 61954 } else { 61953 })?;
+            let empty =
+                x.a.obj("TransientObjects")?
+                    .make("CreateEdgeCollection", vec![])?;
+            all.make(
+                "AddSimple",
+                vec![
+                    empty.as_arg(),
+                    (self.groups[0].radius_mm / 10.).into(),
+                    (side == EdgeSide::Concave).into(),
+                    (side == EdgeSide::Convex).into(),
+                    false.into(),
+                    false.into(),
+                    true.into(),
+                    self.preserve.unwrap_or(false).into(),
+                ],
+            )?
+        } else {
+            let def = all.make("CreateFilletDefinition", vec![])?;
+            for (i, g) in self.groups.iter().enumerate() {
+                let edges = x.edges(self.body, &r.groups[i])?;
+                ensure!(
+                    edges.int("Count")? as usize == r.groups[i].len(),
+                    "Native edge count changed"
+                );
+                let set = def.make(
+                    "AddConstantRadiusEdgeSet",
+                    vec![edges.as_arg(), (g.radius_mm / 10.).into()],
+                )?;
+                if let Some(v) = g.curvature {
+                    set.set("ContinuityType", if v { 61954 } else { 61953 })?;
+                }
             }
-        }
-        let f = all.make(
-            "Add",
-            vec![
-                def.as_arg(),
-                false.into(),
-                crate::modeling::rounds::native_smooth_argument(self.smooth.unwrap_or(true)).into(),
-                false.into(),
-                true.into(),
-                self.preserve.unwrap_or(false).into(),
-            ],
-        )?;
+            all.make(
+                "Add",
+                vec![
+                    def.as_arg(),
+                    false.into(),
+                    crate::modeling::rounds::native_smooth_argument(self.smooth.unwrap_or(true))
+                        .into(),
+                    false.into(),
+                    true.into(),
+                    self.preserve.unwrap_or(false).into(),
+                ],
+            )?
+        };
         f.set("Name", self.name.as_str())?;
         update(x)?;
         ensure!(all.int("Count")? == count + 1, "Unexpected fillet count");

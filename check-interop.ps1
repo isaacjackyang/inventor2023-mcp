@@ -9,6 +9,7 @@ if ([int][Inventor.SurfaceTypeEnum]::kBSplineSurface -ne 5897 -or
     throw 'Unexpected Inventor analytic surface identifiers'
 }
 $interfaces = @{
+    PlanarSketch='PlanarSketch';PointWorkPointDef='PointWorkPointDef'
     LinearGeneralDimension='LinearGeneralDimension'
     DiameterGeneralDimension='DiameterGeneralDimension'
     RadiusGeneralDimension='RadiusGeneralDimension'
@@ -411,7 +412,7 @@ $contracts = @(
     'SplineLengthDimConstraint3D get_Spline 0',
     'DimensionConstraints3D AddRadius 3','RadiusDimConstraint3D get_Entity 0',
     'GeometricConstraints3D AddTangent 3','TangentConstraint3D get_EntityOne 0','TangentConstraint3D get_EntityTwo 0',
-    'BSplineCurve2d GetBSplineInfo 6','TransientGeometry CreateBSplineCurve 5',
+    'BSplineCurve2d GetBSplineInfo 6','TransientGeometry CreateBSplineCurve 5','TransientGeometry CreateBSplineSurface 6','ControlDefinition Execute2 1',
     'Sketch3D get_SketchFixedSplines3D 0','SketchFixedSplines3D Add 3',
     'SketchFixedSpline3D get_Geometry 0','SketchFixedSpline get_Geometry 0',
     'SketchFixedSpline get_Geometry3d 0','SketchFixedSpline get_Length 0','SketchFixedSplines Add 3',
@@ -455,6 +456,24 @@ $contracts = @(
     'iFeatureEntityInput set_Entity 1','iFeatureParameterInput set_Expression 1',
     'iFeatureParameterInput get_DefaultExpression 0','iFeatureParameterInput get_LimitListCount 0',
     'iFeatureDefinition set_ActiveTableRow 1','iFeatureTableRow get_MemberName 0',
+    'iFeatureParameterInput get_LimitType 0','iFeatureParameterInput LimitListExpressions 1',
+    'iFeatureParameterInput LimitRangeExpressions 4','iFeatureParameterInput get_Parameter 0',
+    'iFeature get_iFeatureTemplateDescriptor 0','iFeatureTemplateDescriptor get_InternalName 0',
+    'iFeature get_iFeatureDefinition 0','iFeature get_Sketches 0','iFeature get_Parameters 0',
+    'PlanarSketch get_Dependents 0','PlanarSketch get_OriginPointGeometry 0','PlanarSketch set_OriginPoint 1',
+    'PlanarSketch get_SketchToModelTransform 0','PlanarSketch get_PlanarEntityGeometry 0',
+    'Vertex GetReferenceKey 2',
+    'Vertex get_Parent 0',
+    'WorkPoint GetReferenceKey 2',
+    'WorkAxis GetReferenceKey 2',
+    'WorkPlane GetReferenceKey 2',
+    'ModelParameter get_Units 0',
+    'iFeatureTemplateDescriptor get_LastKnownSourceFileName 0',
+    'UnitsOfMeasure CompatibleUnits 4',
+    'UnitsOfMeasure GetLocaleCorrectedExpression 2',
+    'WorkPoints AddFixed 2',
+    'PointWorkPointDef get_Point 0','WorkPoint get_Definition 0','WorkPoint get_DefinitionType 0',
+    'WorkPoint get_HealthStatus 0','Vertex get_Faces 0','Vertex get_Point 0',
     'FilletDefinition AddVariableRadiusEdgeSet 3','FilletVariableRadiusEdgeSet AddIntermediateRadius 3',
     'FilletConstantRadiusEdgeSet set_ContinuityType 1','FilletVariableRadiusEdgeSet set_ContinuityType 1',
     'FilletDefinition get_SetbackVertexItem 1','FilletDefinition get_SetbackVertexCount 0',
@@ -467,6 +486,10 @@ $contracts = @(
     'EdgeLoop get_IsOuterEdgeLoop 0','EdgeLoop get_Edges 0','Edge get_EdgeUses 0',
     'EdgeUses get_Count 0','Edge get_StartVertex 0','Edge get_StopVertex 0',
     'Edge get_GeometryType 0','Edge get_TransientKey 0','SurfaceBody get_IsSolid 0',
+    'NonParametricBaseFeature get_IsOwnedByFeature 0','NonParametricBaseFeature get_IsSolid 0',
+    'NonParametricBaseFeature get_IsAssociative 0','NonParametricBaseFeature get_IsComposite 0',
+    'NonParametricBaseFeature get_SurfaceBodies 0','PartFeatures get_NonParametricBaseFeatures 0',
+    'FaceShell get_IsClosed 0','KnitFeatures Add 3','DeleteFaceFeatures Add 2',
     'BoundaryPatchLoops Add 1','BoundaryPatchLoops get_Count 0','BoundaryPatchLoop SetBoundaryCondition 2',
     'BoundaryPatchLoop GetBoundaryCondition 1','BoundaryPatchDefinition get_BoundaryPatchLoops 0',
     'BoundaryPatchFeatures CreateBoundaryPatchDefinition 0','BoundaryPatchFeatures Add 1',
@@ -525,6 +548,15 @@ $contracts = @(
     'FileDescriptor get_FullFileName 0','FileDescriptor get_ReferencedFile 0','FileDescriptor get_ReferencedFileType 0',
     'FileDescriptor get_ReferenceMissing 0','FileDescriptor get_ReferenceDisabled 0','FileDescriptor get_ResolvedFullFileName 0',
     'FileDescriptor get_ReferencedFileInternalName 0','FileDescriptor get_ReferenceInternalNameDifferent 0','FileDescriptor get_ReferenceLocationDifferent 0',
+    'FilletFeature get_RollAlongSharpEdges 0','FilletFeature get_RollingBallWherePossible 0',
+    'FilletConstantRadiusEdgeSet get_InvertedFillet 0','FilletConstantRadiusEdgeSet set_InvertedFillet 1',
+    'ChamferFeature get_AutomaticEdgeChain 0','ChamferFeature get_PreserveAllFeatures 0','ChamferFeature get_IsOwnedByFeature 0','HoleFeature set_ExtendStart 1',
+    'FileDescriptor ReplaceReference 1','EdgeProxy get_NativeObject 0','EdgeProxy get_ContainingOccurrence 0',
+    'AssemblyComponentDefinition get_Sketches 0','SketchLine get_ReferencedEntity 0','SketchCircle get_ReferencedEntity 0',
+    'SurfaceBody get_Visible 0','PartComponentDefinition get_ModelGeometryVersion 0',
+    'SurfaceBody get_ComponentDefinition 0','PartComponentDefinition get_Document 0','SketchEntitiesEnumerator get_Item 1',
+    'HoleFeature get_PlacementType 0','FilletConstantRadiusEdgeSet get_ContinuityType 0','FilletSetbackVertex get_UseSetbacks 0',
+    'FilletFeature SetEndOfPart 1','PartComponentDefinition SetEndOfPartToTopOrBottom 1',
     'WorkAxes AddByLineAndPoint 3','WorkPlanes AddByLineAndPoint 3','WorkPlane SetByTwoLines 2',
     'WorkAxis get_Construction 0','WorkPlane get_Construction 0','WorkPlane get_IsCoordinateSystemElement 0',
     'LineAndPointWorkPlaneDef get_Line 0','LineAndPointWorkPlaneDef get_Point 0',
@@ -574,6 +606,9 @@ $contracts = @(
     'ComponentOccurrence GetDegreesOfFreedom 5','ComponentOccurrenceProxy get_SubOccurrences 0',
     'Profiles AddForSolid 3','Profile get_Item 1','Profile get_Count 0','Profile get_RegionProperties 0',
     'ProfilePath get_Closed 0','ProfilePath get_AddsMaterial 0','ProfilePath get_Item 1',
+    'ProfilePath Delete 0','PlanarSketch AddByProjectingEntity 1','PlanarSketch UpdateProfiles 0',
+    'PlanarSketch get_Consumed 0','ExtrudeFeature get_Profile 0','ExtrudeFeature set_Profile 1',
+    'ExtrudeFeature get_TaperAngle 0','ExtrudeFeature get_IsTwoDirectional 0','ExtrudeFeature get_Operation 0',
     'ProfilePath get_Count 0','ProfileEntity get_SketchEntity 0','RegionProperties get_Area 0',
     'AssemblyComponentDefinition get_Features 0','AssemblyComponentDefinition get_Sketches 0','AssemblyComponentDefinition get_WorkPlanes 0',
     'WorkAxes AddFixed 3',
@@ -859,7 +894,7 @@ $contracts = @(
     'Sphere get_CenterPoint 0','Sphere get_Radius 0','Cone get_BasePoint 0',
     'Cone get_AxisVector 0','Cone get_HalfAngle 0','Cone get_IsExpanding 0','Cone get_Radius 0',
     'Torus get_CenterPoint 0','Torus get_AxisVector 0','Torus get_MajorRadius 0',
-    'Torus get_MinorRadius 0','ThickenFeatures Add 7','Face GetClosestPointTo 1',
+    'Torus get_MinorRadius 0','ThickenFeatures Add 7','Face GetClosestPointTo 1','SurfaceEvaluator get_RangeBox 0',
     'KnitFeature get_SurfaceBodies 0','KnitFeature get_HealthStatus 0','Edge GetClosestPointTo 1','CurveEvaluator GetParamExtents 2','CurveEvaluator GetPointAtParam 2',
     'RevolveFeature set_AxisEntity 1','ShellDefinition Copy 0','ShellDefinition set_Direction 1',
     'ShellFeature set_Definition 1','ThickenFeature set_Direction 1',
@@ -917,7 +952,15 @@ $impactInputs = @{
     SurfaceBody='AffectedByFeatures CreatedByFeature'
     Edge='Faces'
     Face='CreatedByFeature'
-    BrowserNode='FullPath'
+    BrowserNode='FullPath NativeObject'
+    ReferenceFeature='ReferencedEntity ReferenceComponent'
+    DeleteFaceFeature='InputFaces'
+    MoveFaceFeature='Definition'
+    MoveFaceDefinition='Faces'
+    RuledSurfaceFeature='Definition'
+    RuledSurfaceDefinition='GeneratrixCurves'
+    DerivedParameter='ReferencedEntity'
+    DocumentDescriptor='ReferencedDocument ReferenceSuppressed ReferenceMissing ReferenceDisabled ReferenceInternalNameDifferent'
     ExtrudeFeature='Definition'
     ExtrudeDefinition='Profile Extent ExtentTwo IsTwoDirectional'
     RevolveFeature='Profile AxisEntity Extent ExtentTwo IsTwoDirectional'
@@ -1121,7 +1164,22 @@ foreach ($kind in 'SketchControlPointSpline','SketchControlPointSpline3D') {
     if ($insert.GetParameters()[0].ParameterType -ne [double] -or $insert.ReturnType -ne $result) { throw "Unexpected $kind.InsertKnot signature" }
 }
 # Confirm the native editing routes used by the IPT operations on this release.
-foreach ($collection in [Inventor.ContourRollFeatures],[Inventor.FreeformFeatures]) {
+$nativeFamilies = 'Boss','Grill','Lip','Rest','SnapFit','Freeform'
+$collections = foreach ($family in $nativeFamilies) {
+    $feature=$api.GetType("Inventor.${family}Feature",$true)
+    $collection=$api.GetType("Inventor.${family}Features",$true)
+    if ([Inventor.PartFeatures].GetMethod("get_${family}Features").ReturnType -ne $collection -or
+        $collection.GetMethod('get_Item').ReturnType -ne $feature -or
+        $feature.GetMethod('GetReferenceKey').GetParameters().Count -ne 2 -or
+        $feature.GetMethod('get_Parameters').ReturnType -ne [Inventor.ParametersEnumerator] -or
+        $feature.GetMethod('get_Faces').ReturnType -ne [Inventor.Faces] -or
+        $feature.GetMethod('get_HealthStatus').ReturnType -ne [Inventor.HealthStatusEnum] -or
+        $feature.GetMethod('get_Suppressed').ReturnType -ne [bool]) {
+        throw "Unexpected native $family feature interface"
+    }
+    $collection
+}
+foreach ($collection in @([Inventor.ContourRollFeatures]) + $collections) {
     $actual=@($collection.GetMethods().Name | Sort-Object)
     $known=@('GetEnumerator','get_Application','get_Count','get_Item','get_Type') | Sort-Object
     if (Compare-Object $actual $known) {
@@ -1150,6 +1208,32 @@ foreach ($file in Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Re
         $op=$found.Groups[1].Value
         $member=$found.Groups[2].Value
         if ($file.Name -eq 'com.rs' -and $member -in 'CompareMode','Exists','Item','NotAMember') { continue }
+        # BOM snapshot keys are serde_json::Value fields, scoped to the decoder.
+        if ($file.FullName -eq (Join-Path $PSScriptRoot 'src/modeling/automation/ipart/routes/bom.rs') -and
+            $op -ceq 'get' -and $member -cin 'parts_only','structured' -and
+            $body.Substring(0,$found.Index) -cmatch '\bv$') { continue }
+        # The sheet plan and its test read serde_json::Value fields.
+        # Limit each case to the source file, receiver, field and read operation.
+        if ($op -ceq 'get' -and $file.FullName -eq (Join-Path $PSScriptRoot 'src/modeling/repair74/stitch.rs') -and (
+            ($member -ceq 'piece' -and $body.Substring(0,$found.Index) -cmatch '\brow$') -or
+            ($member -ceq 'midpoints_mm' -and $body.Substring(0,$found.Index) -cmatch '\bentry$') -or
+            ($member -ceq 'split_edges' -and $body.Substring(0,$found.Index) -cmatch '\b(report|plan)$') -or
+            ($member -ceq 'joined_faces' -and $body.Substring(0,$found.Index) -cmatch '\bplan\s*$')
+        )) { continue }
+        if ($op -ceq 'get' -and $member -ceq 'midpoints_mm' -and
+            $file.FullName -eq (Join-Path $PSScriptRoot 'src/modeling/repair74/verify/splits.rs') -and
+            $body.Substring(0,$found.Index) -cmatch '\brow\.is_object\(\) && row$') { continue }
+        if ($op -ceq 'get' -and $member -ceq 'piece' -and
+            $file.FullName -eq (Join-Path $PSScriptRoot 'src/modeling/gap/chain/bridge/multi/sheets.rs') -and
+            $body.Substring(0,$found.Index) -cmatch '\.all\(\|e\| e$') { continue }
+        # The spline attachment inventory stores the guide as serde_json::Value.
+        if ($op -ceq 'get' -and $member -ceq 'guide' -and
+            $file.FullName -eq (Join-Path $PSScriptRoot 'src/modeling/nurbs/control_knots/native/shape/solve.rs') -and
+            $body.Substring(0,$found.Index) -cmatch 'if let Some\(guide\) = info$') { continue }
+        # The mounted layout's nominal metrics are a serde_json::Value.
+        if ($op -ceq 'get' -and $member -ceq 'native_profiles' -and
+            $file.FullName -eq (Join-Path $PSScriptRoot 'src/modeling/plastic/mount.rs') -and
+            $body.Substring(0,$found.Index) -cmatch '\bself\.nominal$') { continue }
         # Segment and angle guards are serde_json::Value. Match only those field reads.
         if ($file.FullName -eq (Join-Path $PSScriptRoot 'src/modeling/volumes/machining/native/edit/live.rs') -and
             $op -ceq 'get' -and (

@@ -1,6 +1,9 @@
 //! Assemble true sketch arcs and line segments. Validate both native
 //! paths before adding the feature and again from the resulting definition.
 use super::*;
+mod iam;
+pub(in crate::modeling::volumes::machining::native) use iam::projected;
+pub(in crate::modeling::volumes::machining) mod refresh;
 use travel::spatial::{Data, Leg3, Stage};
 fn selected<'a>(d: &'a Data, stage: Option<&Stage>) -> &'a [Leg3] {
     stage.map_or(&d.path[..], |s| std::slice::from_ref(&d.path[s.index]))
@@ -22,11 +25,20 @@ pub(in crate::modeling::volumes::machining::native) fn source_proxy(
     c: &Obj,
     leg: &Leg3,
 ) -> Result<(Obj, String)> {
-    use travel::spatial::SplineKind;
     let binding = leg
         .source_3d
         .as_ref()
         .context("Missing source_3d for 3D span")?;
+    let (proxy, entity, part) = resolve_proxy(c, binding)?;
+    verify_proxy(&proxy, leg)?;
+    let key = references::hash(&serde_json::to_vec(&(
+        part.text("ModelGeometryVersion")?,
+        entity.read_key(0)?,
+    ))?);
+    Ok((proxy, key))
+}
+fn resolve_proxy(c: &Obj, binding: &travel::spatial::SplineRef) -> Result<(Obj, Obj, Obj)> {
+    use travel::spatial::SplineKind;
     let occurrence = binding.occurrence.resolve(c)?;
     ensure!(!occurrence.flag("Suppressed")?, "Suppressed 3D source");
     let part = occurrence.obj("Definition")?;
@@ -45,12 +57,7 @@ pub(in crate::modeling::volumes::machining::native) fn source_proxy(
     };
     let entity = sketch.obj(collection)?.item(binding.index)?;
     let proxy = occurrence.proxy(&entity)?;
-    verify_proxy(&proxy, leg)?;
-    let key = references::hash(&serde_json::to_vec(&(
-        part.text("ModelGeometryVersion")?,
-        entity.read_key(0)?,
-    ))?);
-    Ok((proxy, key))
+    Ok((proxy, entity, part))
 }
 fn verify_proxy(proxy: &Obj, leg: &Leg3) -> Result<()> {
     use travel::spatial::SplineKind;
@@ -101,6 +108,50 @@ fn verify_cubic(g: &Obj, leg: &Leg3) -> Result<()> {
     }
     Ok(())
 }
+// The native curve key is local to a document. Pin the containing
+// occurrence and document lineage separately without exposing file paths.
+fn owner_key(proxy: &Obj) -> Result<String> {
+    let owner = proxy.obj("ContainingOccurrence")?;
+    let doc = owner.obj("Definition")?.obj("Document")?;
+    let id = doc.text("InternalName")?;
+    let key = owner.read_key(0)?;
+    ensure!(
+        !id.is_empty() && !key.is_empty(),
+        "Missing proxy owner identity"
+    );
+    Ok(references::hash(&serde_json::to_vec(&(id, key))?))
+}
+
+// A path accepted span-by-span can still be reordered or reversed when
+// Inventor assembles it. Check each complete path and rail separately.
+fn ordered_proxy_chain(c: &Obj, legs: &[Leg3]) -> Result<Value> {
+    let collection = c
+        .obj("Application")?
+        .obj("TransientObjects")?
+        .make("CreateObjectCollection", vec![])?;
+    let mut keys = Vec::with_capacity(legs.len());
+    let mut owners = Vec::with_capacity(legs.len());
+    for leg in legs {
+        let (proxy, key) = source_proxy(c, leg)?;
+        collection.call("Add", vec![proxy.as_arg()])?;
+        // Missing owner keys disable replay but leave geometry diagnostics intact.
+        owners.push(owner_key(&proxy).ok());
+        keys.push(key);
+    }
+    let path = c
+        .obj("Features")?
+        .make("CreateSpecifiedPath", vec![collection.as_arg()])?;
+    check_path(&path, legs)?;
+    let length = legs.iter().map(|leg| leg.length_mm).sum::<f64>();
+    let fingerprint = references::hash(&serde_json::to_vec(&(
+        "assembly-proxy-chain-v1",
+        &keys,
+        legs,
+    ))?);
+    Ok(
+        json!({"verified":true,"fingerprint":fingerprint,"length_mm":length,"source_keys":keys,"owner_keys":owners}),
+    )
+}
 pub(in crate::modeling::volumes::machining) fn bindings(
     c: &Obj,
     tool: &Tool,
@@ -108,6 +159,18 @@ pub(in crate::modeling::volumes::machining) fn bindings(
     report: &mut Value,
 ) {
     let Ok(d) = data(tool) else { return };
+    if let Some(binding) = &d.iam {
+        match iam::plan(c, d, binding, active) {
+            Ok(row) => report["iam_sources"] = row,
+            Err(err) => {
+                report["can_apply"] = json!(false);
+                report["blocked_reason"] =
+                    json!(format!("IAM source verification failed: {err:#}"));
+                report["iam_sources"] = json!({"verified":false});
+            }
+        }
+        return;
+    }
     let mut checks = vec![];
     for leg in d
         .space_legs()
@@ -140,6 +203,21 @@ pub(in crate::modeling::volumes::machining) fn bindings(
         checks.push(json!({"source_3d":leg.source_3d,"check":entry}));
     }
     if !checks.is_empty() {
+        if active && checks.iter().all(|b| b["check"]["verified"] == true) {
+            let mut chains = json!({});
+            for (label, legs) in [
+                ("path", d.path.as_slice()),
+                ("guide", d.rail.as_deref().unwrap_or_default()),
+                ("source", d.source.as_slice()),
+            ] {
+                if !legs.is_empty() && legs.iter().all(|l| l.spatial && l.source_3d.is_some()) {
+                    chains[label] = ordered_proxy_chain(c, legs)
+                        .unwrap_or_else(|e| json!({"verified":false,"issue":format!("{e:#}")}));
+                    chains[label]["spans"] = json!(legs.len());
+                }
+            }
+            report["ordered_proxy_chains"] = chains;
+        }
         report["space_bindings"] = json!(checks);
         if !d.source.is_empty() {
             return;
@@ -188,6 +266,9 @@ fn check_path(path: &Obj, legs: &[Leg3]) -> Result<()> {
             i + 1
         );
         if let Some(mut poles) = leg.poles_world_mm {
+            if entity.int("Type")? == 83896064 && iam::linear(&poles) {
+                continue;
+            }
             if node.flag("OpposedToSketchEntity")? {
                 poles.reverse();
             }
@@ -228,14 +309,34 @@ fn check_path(path: &Obj, legs: &[Leg3]) -> Result<()> {
     }
     Ok(())
 }
+// Inventor accepts a path across several sketches, but can then fail to
+// consume it in an assembly sweep. Keep each planar chain in one sketch.
+// A straight entry may have a different nominal normal from its first arc.
+fn common_plane(legs: &[Leg3]) -> Option<&Leg3> {
+    if legs.len() < 2 || legs.iter().any(|leg| leg.spatial) {
+        return None;
+    }
+    let basis = legs
+        .iter()
+        .find(|leg| leg.mid_world_mm.is_some() || leg.poles_world_mm.is_some())
+        .unwrap_or(&legs[0]);
+    let n = unit(cross(basis.tangent, basis.normal)).ok()?;
+    let on_plane = |p| dot(n, sub(p, basis.start_world_mm)).abs() < 1e-9;
+    legs.iter()
+        .all(|leg| {
+            on_plane(leg.start_world_mm)
+                && on_plane(leg.end_world_mm)
+                && leg.mid_world_mm.is_none_or(on_plane)
+                && leg
+                    .poles_world_mm
+                    .is_none_or(|poles| poles.into_iter().all(on_plane))
+        })
+        .then_some(basis)
+}
+
 fn path(x: &Ctx<'_>, all: &Obj, legs: &[Leg3]) -> Result<Obj> {
     let curves = x.collection()?;
-    for leg in legs {
-        if leg.spatial {
-            let (entity, _) = source_proxy(x.c, leg)?;
-            curves.call("Add", vec![entity.as_arg()])?;
-            continue;
-        }
+    let make_sketch = |leg: &Leg3| -> Result<Obj> {
         let plane = x.c.obj("WorkPlanes")?.make(
             "AddFixed",
             vec![
@@ -246,9 +347,21 @@ fn path(x: &Ctx<'_>, all: &Obj, legs: &[Leg3]) -> Result<Obj> {
             ],
         )?;
         plane.set("Visible", false)?;
-        let sketch =
-            x.c.obj("Sketches")?
-                .make("Add", vec![plane.as_arg(), false.into()])?;
+        x.c.obj("Sketches")?
+            .make("Add", vec![plane.as_arg(), false.into()])
+    };
+    let shared = common_plane(legs).map(make_sketch).transpose()?;
+    let mut previous = None;
+    for leg in legs {
+        if leg.spatial {
+            let (entity, _) = source_proxy(x.c, leg)?;
+            curves.call("Add", vec![entity.as_arg()])?;
+            continue;
+        }
+        let sketch = match &shared {
+            Some(s) => s.clone(),
+            None => make_sketch(leg)?,
+        };
         let xy = |p| sketch.make("ModelToSketchSpace", vec![x.p3(p)?.as_arg()]);
         let vertex = |p| -> Result<Obj> {
             let v = sketch
@@ -259,7 +372,10 @@ fn path(x: &Ctx<'_>, all: &Obj, legs: &[Leg3]) -> Result<Obj> {
                 .call("AddGround", vec![v.as_arg()])?;
             Ok(v)
         };
-        let a = vertex(leg.start_world_mm)?;
+        let a = match previous.take() {
+            Some(end) => end,
+            None => vertex(leg.start_world_mm)?,
+        };
         let b = vertex(leg.end_world_mm)?;
         let entity = if let Some(poles) = leg.poles_world_mm {
             let mut pts = vec![];
@@ -293,6 +409,9 @@ fn path(x: &Ctx<'_>, all: &Obj, legs: &[Leg3]) -> Result<Obj> {
         };
         sketch.call("Solve", vec![])?;
         curves.call("Add", vec![entity.as_arg()])?;
+        if shared.is_some() {
+            previous = Some(b);
+        }
     }
     let path = all.make("CreateSpecifiedPath", vec![curves.as_arg()])?;
     check_path(&path, legs).context("Read back specified sweep path")?;
@@ -313,6 +432,87 @@ pub(in crate::modeling::volumes::machining::native) fn sweep(
         in_part || d.space_legs().next().is_none(),
         "A 3D occurrence spline is available for inspection only on Inventor 2023"
     );
+    let profile = section_profile(x, sketch, tool, frame, d, create)?;
+    if in_part {
+        return super::super::variant::cut_part(x, &profile, d);
+    }
+    let primary = if let Some(binding) = &d.iam {
+        iam::path(x.c, &d.path, &binding.path)?.0
+    } else {
+        path(x, all, selected(d, stage))?
+    };
+    let sweeps = all.obj("SweepFeatures")?;
+
+    if let Some(rail) = &d.rail {
+        let guide = if let Some(binding) = &d.iam {
+            iam::path(
+                x.c,
+                rail,
+                binding.guide.as_deref().context("Missing IAM guide")?,
+            )?
+            .0
+        } else {
+            path(x, all, rail)?
+        };
+        let scaling = if d.scaled { 59393 } else { 59395 };
+        sweeps.make(
+            "AddUsingPathAndGuideRail",
+            vec![
+                profile.as_arg(),
+                primary.as_arg(),
+                guide.as_arg(),
+                Operation::Cut.code(),
+                scaling.into(),
+            ],
+        )
+    } else {
+        sweeps.make(
+            "AddUsingPath",
+            vec![
+                profile.as_arg(),
+                primary.as_arg(),
+                Operation::Cut.code(),
+                59649.into(),
+                0.0.into(),
+            ],
+        )
+    }
+}
+pub(in crate::modeling::volumes::machining::native) fn verify(
+    def: &Obj,
+    tool: &Tool,
+    stage: Option<&Stage>,
+) -> Result<()> {
+    let d = data(tool)?;
+    if let Some(binding) = &d.iam {
+        iam::verify(def, binding)?;
+    }
+    check_path(&def.obj("Path")?, selected(d, stage))
+        .context("Read back native sweep feature path")?;
+    if let Some(rail) = &d.rail {
+        ensure!(
+            def.int("SweepType")? == 104450
+                && def.int("ProfileScaling")? == if d.scaled { 59393 } else { 59395 },
+            "Sweep guide mode changed"
+        );
+        check_path(&def.obj("GuideRail")?, rail)
+    } else {
+        ensure!(
+            def.int("SweepType")? == 104449 && def.int("ProfileOrientation")? == 59649,
+            "Spatial sweep orientation changed"
+        );
+        Ok(())
+    }
+}
+
+pub(in crate::modeling::volumes::machining::native) fn section_profile(
+    x: &Ctx<'_>,
+    sketch: &Obj,
+    tool: &Tool,
+    frame: &Frame,
+    d: &Data,
+    create: impl Fn(P2) -> Result<Obj>,
+) -> Result<Obj> {
     let mut ids = vec![];
     let mut arcs = vec![];
     for (i, wire) in d.wires.iter().enumerate() {
@@ -357,58 +557,5 @@ pub(in crate::modeling::volumes::machining::native) fn sweep(
             "Section arc changed"
         );
     }
-    if in_part {
-        return super::super::variant::cut_part(x, &profile, d);
-    }
-    let primary = path(x, all, selected(d, stage))?;
-    let sweeps = all.obj("SweepFeatures")?;
-
-    if let Some(rail) = &d.rail {
-        let guide = path(x, all, rail)?;
-        let scaling = if d.scaled { 59393 } else { 59395 };
-        sweeps.make(
-            "AddUsingPathAndGuideRail",
-            vec![
-                profile.as_arg(),
-                primary.as_arg(),
-                guide.as_arg(),
-                Operation::Cut.code(),
-                scaling.into(),
-            ],
-        )
-    } else {
-        sweeps.make(
-            "AddUsingPath",
-            vec![
-                profile.as_arg(),
-                primary.as_arg(),
-                Operation::Cut.code(),
-                59649.into(),
-                0.0.into(),
-            ],
-        )
-    }
-}
-pub(in crate::modeling::volumes::machining::native) fn verify(
-    def: &Obj,
-    tool: &Tool,
-    stage: Option<&Stage>,
-) -> Result<()> {
-    let d = data(tool)?;
-    check_path(&def.obj("Path")?, selected(d, stage))
-        .context("Read back native sweep feature path")?;
-    if let Some(rail) = &d.rail {
-        ensure!(
-            def.int("SweepType")? == 104450
-                && def.int("ProfileScaling")? == if d.scaled { 59393 } else { 59395 },
-            "Sweep guide mode changed"
-        );
-        check_path(&def.obj("GuideRail")?, rail)
-    } else {
-        ensure!(
-            def.int("SweepType")? == 104449 && def.int("ProfileOrientation")? == 59649,
-            "Spatial sweep orientation changed"
-        );
-        Ok(())
-    }
+    Ok(profile)
 }

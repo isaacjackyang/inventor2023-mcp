@@ -2,6 +2,7 @@
 //! A parsed expression is a bounded postfix program. The integer dimension
 //! tracks powers of mm, so e.g. sqrt(d1*d1+d2*d2) produces a length.
 use super::*;
+mod quadratic;
 mod system;
 pub(in super::super) use system::{sweep_system, system_value};
 
@@ -106,27 +107,35 @@ impl Expr {
     }
 }
 
-// The sweep editor can invert only a strictly increasing chain of length
-// offsets and positive, dimensionless scalings of one native input. Keep the
-// original program to verify the inverse with the actual evaluation order.
+// Invert only reviewed monotone expressions. Check the original expression
+// in its original evaluation order before using an inferred driver.
 struct SweepFormula {
     expr: Expr,
-    slope: f64,
-    offset_mm: f64,
+    inverse: Inverse,
+}
+enum Inverse {
+    Affine { slope: f64, offset_mm: f64 },
+    Polynomial(quadratic::Quadratic),
 }
 
 impl SweepFormula {
     fn parse(expression: &str, user: &str) -> Result<Self> {
         ensure!(valid_name(user), "Invalid sweep driver name");
         let expr = Expr::parse(expression, &BTreeMap::from([(user.to_owned(), 0)]))?;
+        let uses = expr
+            .ops
+            .iter()
+            .filter(|op| matches!(op, Op::Read(0)))
+            .count();
+        if matches!(expr.ops.last(), Some(Op::Sqrt))
+            || uses > 1
+            || expr.ops.iter().any(|op| matches!(op, Op::Binary('^')))
+        {
+            let inverse = Inverse::Polynomial(quadratic::Quadratic::parse(&expr.ops)?);
+            return Ok(Self { expr, inverse });
+        }
         ensure!(
-            expr.ops.len() >= 3
-                && expr
-                    .ops
-                    .iter()
-                    .filter(|op| matches!(op, Op::Read(0)))
-                    .count()
-                    == 1,
+            expr.ops.len() >= 3 && uses == 1,
             "Expected a formula with one use of the sweep driver"
         );
         // A bare user reference remains on the direct dependency path.
@@ -175,13 +184,18 @@ impl SweepFormula {
         };
         Ok(Self {
             expr,
-            slope: *slope,
-            offset_mm: *offset_mm,
+            inverse: Inverse::Affine {
+                slope: *slope,
+                offset_mm: *offset_mm,
+            },
         })
     }
 
     fn solve(&self, target_mm: f64) -> Result<f64> {
-        let user_mm = (target_mm - self.offset_mm) / self.slope;
+        let user_mm = match self.inverse {
+            Inverse::Affine { slope, offset_mm } => (target_mm - offset_mm) / slope,
+            Inverse::Polynomial(p) => p.solve(target_mm)?,
+        };
         self.check(user_mm, target_mm)?;
         Ok(user_mm)
     }

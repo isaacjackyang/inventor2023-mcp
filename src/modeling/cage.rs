@@ -814,10 +814,24 @@ impl Freeform {
     pub(super) fn execute(&self, x: &Ctx<'_>) -> Result<Value> {
         let m = self.shape.build()?;
         let body = m.native_body(x)?;
-        let feature = x
-            .features()?
-            .obj("NonParametricBaseFeatures")?
-            .make("Add", vec![body.as_arg()])?;
+        let before = x.c.obj("SurfaceBodies")?.int("Count")?;
+        let bases = x.features()?.obj("NonParametricBaseFeatures")?;
+        let feature = if before == 0 {
+            bases.make("Add", vec![body.as_arg()])?
+        } else {
+            // Add can merge an enclosed shell into the existing solid in 2023.
+            // Request a separate solid explicitly, then verify the result.
+            let def = bases.make("CreateDefinition", vec![])?;
+            let entities = x.collection()?;
+            entities.call("Add", vec![body.as_arg()])?;
+            def.set_ref("BRepEntities", &entities)?;
+            def.set("OutputType", 90114)?; // kSolidOutputType
+            bases.make("AddByDefinition", vec![def.as_arg()])?
+        };
+        ensure!(
+            x.c.obj("SurfaceBodies")?.int("Count")? == before + 1,
+            "Cage did not create a separate body"
+        );
         let mut out = feature_report_new(&feature, &self.name, &self.shape)?;
         out["faceted_body"] = m.summary();
         Ok(out)

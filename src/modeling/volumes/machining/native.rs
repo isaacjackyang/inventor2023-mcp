@@ -4,6 +4,7 @@ use iam::layout::{AssemblyState, placements};
 pub(super) mod audit;
 pub(super) mod edit;
 pub(super) mod finish;
+mod preparation;
 pub(super) mod variant;
 use crate::modeling::isolation::{assembly_counts as counts, assembly_trial as trial};
 pub(super) mod threads;
@@ -118,7 +119,7 @@ impl Snapshot {
 }
 
 pub(super) mod travel_native;
-pub(super) use travel_native::spatial::bindings;
+pub(super) use travel_native::spatial::{bindings, refresh};
 fn build(
     x: &Ctx<'_>,
     cut: &Machining,
@@ -397,6 +398,14 @@ fn reviewed(d: &Obj, c: &Obj, p: &AssemblyCut) -> Result<Preview> {
         plan.report["fingerprint"] == p.fingerprint,
         "Stale assembly cut. Review assembly_cut_plan again"
     );
+    if let Some(spec) = &p.prepare_spatial_profile {
+        ensure!(
+            !d.flag("Dirty")? && !d.text("FullFileName")?.is_empty(),
+            "Save the IAM before a spatial section trial"
+        );
+        preparation::review(c, p, &plan, spec)?;
+        return Ok(plan);
+    }
     ensure!(
         plan.report["can_apply"] == true,
         "Review blocked_reason, empty_stages, uncertain_stages, missed targets, minimum_floor_mm, continuous thread depth, termination face coverage and 3D space_bindings"
@@ -406,6 +415,28 @@ fn reviewed(d: &Obj, c: &Obj, p: &AssemblyCut) -> Result<Preview> {
 pub fn assembly_cut(a: &Obj, p: AssemblyCut) -> Result<Value> {
     let d = target(a, &p.document_id, &[ASSEMBLY])?;
     let c = d.obj("ComponentDefinition")?;
+    if let Some(spec) = &p.prepare_spatial_profile {
+        let proof = trial(
+            a,
+            &p.document_id,
+            &p.fingerprint,
+            |doc, c| reviewed(doc, c, &p),
+            |x, plan| preparation::section(x, &plan, spec),
+        )?;
+        ensure!(
+            proof["trial_mode"] == "isolated_copy"
+                && proof["history_verified"] == true
+                && proof["rollback_verified"] == true
+                && target(a, &p.document_id, &[ASSEMBLY])?.same(&d)?,
+            "Spatial section trial not verified"
+        );
+        return transaction(a, &d, "MCP spatial sweep section only", || {
+            let plan = reviewed(&d, &c, &p)?;
+            let mut result = preparation::section(&Ctx { a, d: &d, c: &c }, &plan, spec)?;
+            result["trial_verified"] = json!(true);
+            Ok(result)
+        });
+    }
     transaction(a, &d, "MCP assembly machining", || {
         let plan = reviewed(&d, &c, &p)?;
         perform(&Ctx { a, d: &d, c: &c }, &p, plan)
@@ -418,7 +449,10 @@ pub fn assembly_cut_trial(a: &Obj, p: AssemblyCut) -> Result<Value> {
         &p.document_id,
         &p.fingerprint,
         |d, c| reviewed(d, c, &p),
-        |x, plan| perform(x, &p, plan),
+        |x, plan| match &p.prepare_spatial_profile {
+            Some(spec) => preparation::section(x, &plan, spec),
+            None => perform(x, &p, plan),
+        },
     )
 }
 

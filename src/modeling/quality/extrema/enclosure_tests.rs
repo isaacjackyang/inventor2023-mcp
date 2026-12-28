@@ -8,6 +8,111 @@ use super::{
 const UNIT: I = I { lo: 0., hi: 1. };
 const V: [f64; 4] = [0., 0., 1., 1.];
 
+#[test]
+fn rational_collapsed_edge_requires_a_noncollinear_triangle() {
+    let build = |z| {
+        Cell::from_net(
+            [2; 2],
+            [2; 2],
+            &[0., 0., 0., 0., 0., 0., 1., 1., 0., 2., 2., z],
+            &[1., 2., 3., 0.75],
+            &[V.to_vec(), V.to_vec()],
+            [UNIT; 2],
+        )
+        .unwrap()
+        .remove(0)
+    };
+    let c = build(1.);
+    assert!(c.regularized() && c.jet(Some([0., 0.2])).normal().is_none());
+    let n = c.jet(None).normal().unwrap();
+    for t in [0.001, 0.3, 0.7, 0.9999] {
+        let q = c.jet(Some([t, 0.7])).normal().unwrap();
+        assert!(super::interval::dot(n, q).between(1.));
+    }
+    assert!(c.jet(None).curvature()[1].hi < 1e-12);
+    assert!(!build(0.).jet(None).curvature()[1].finite());
+}
+
+// Degree-three with two runs of equal rows. The original station
+// b=3u^2-2u^3 has zero speed at BOTH ends of a curved ruled surface.
+#[test]
+fn stationary_rulings_have_regular_one_sided_limits() {
+    let mut xyz = vec![];
+    for z in [0., 0., 0.6, 0.6] {
+        for [x, y] in [[0., 0.], [0.5, 0.], [1., 0.5]] {
+            xyz.extend([x, y, z]);
+        }
+    }
+    let knots = [
+        vec![0., 0., 0., 0., 1., 1., 1., 1.],
+        vec![0., 0., 0., 1., 1., 1.],
+    ];
+    let build = |w: &[f64]| {
+        Cell::from_net([4, 3], [4, 3], &xyz, w, &knots, [UNIT; 2])
+            .unwrap()
+            .remove(0)
+    };
+    let cell = build(&[1.; 12]);
+    assert!(cell.regularized());
+    assert!(cell.jet(Some([0., 0.5])).normal().is_none());
+    assert!(cell.jet(Some([1., 0.5])).normal().is_none());
+    assert!(cell.jet(None).normal().is_some());
+    let [left, right] = cell.bisect(0).unwrap();
+    for part in [left, right] {
+        assert!(part.regularized() && part.jet(None).curvature()[1].finite());
+        assert!(part.jet(Some(part.center())).position[2].between(
+            6. * if part.center()[0] < 0.5 {
+                0.15625
+            } else {
+                0.84375
+            }
+        ));
+    }
+    // x=10v, y=5v^2 gives curvature max 1/10 at v=0.
+    let answer = Best::default().solve(
+        [Task::Curvature(Patch::new(1, cell, 1.), true)],
+        true,
+        0.001,
+        256,
+        |_| true,
+    );
+    enclosed(&answer, 0.1);
+    let mut changed = [1.; 12];
+    changed[0] = 1f64.next_up();
+    let unproven = build(&changed);
+    assert!(!unproven.regularized());
+    assert!(!unproven.jet(None).curvature()[1].finite());
+}
+
+#[test]
+fn rational_stationary_corner_survives_subdivision_and_clipping() {
+    let mut xyz = vec![];
+    let mut w = vec![];
+    for x in [0., 0., 1.] {
+        for y in [0., 1., 1.] {
+            xyz.extend([x, y, 0.]);
+            w.push((1. + x) * (1. + y));
+        }
+    }
+    let knots = vec![0., 0., 0., 1., 1., 1.];
+    let mut c = Cell::from_net(
+        [3, 3],
+        [3, 3],
+        &xyz,
+        &w,
+        &[knots.clone(), knots],
+        [I { lo: 0., hi: 0.8 }, I { lo: 0.1, hi: 1. }],
+    )
+    .unwrap()
+    .remove(0);
+    assert!(c.jet(Some([0., 1.])).normal().is_none());
+    for _ in 0..4 {
+        c = c.bisect(0).unwrap()[0].bisect(1).unwrap()[1].clone();
+    }
+    let j = c.jet(None);
+    assert!(j.normal().is_some() && j.curvature()[1].hi < 1e-8);
+}
+
 fn enclosed(row: &Value, x: f64) {
     assert_eq!(row["converged"], true, "{row}");
     assert!(
@@ -144,4 +249,77 @@ fn clipped_nonuniform_repeated_knot_blossom() {
             assert!(jet.curvature().iter().all(|k| k.between(0.)));
         }
     }
+}
+// The untrimmed carrier peaks at .417. Only t >= .5 survives.
+// Test conservative handling of an unreadable boundary separately.
+#[test]
+fn trimming_excludes_outside_peak_but_keeps_uncertain_cells() {
+    use super::search::{Domain, Sample};
+    struct Half {
+        edge: Vec<[I; 3]>,
+    }
+    impl Domain for Half {
+        fn valid(&mut self, s: Sample) -> bool {
+            s.uv[0] >= 0.5
+        }
+        fn excludes(&mut self, p: &Patch) -> bool {
+            p.misses_edges(&self.edge) && !self.valid(p.center())
+        }
+    }
+    let solve = |edge| {
+        Best::default().solve(
+            [Task::Curvature(trough(), true)],
+            true,
+            0.0005,
+            2000,
+            Half { edge },
+        )
+    };
+    let boundary = [I::out(9.9999, 10.0001), I::out(-1., 20.), I::out(-1., 7.)];
+    let slope = 4. * (0.5 - 0.417);
+    let truth = 0.2 / (1_f64 + slope * slope).powf(1.5);
+    let result = solve(vec![boundary]);
+    assert!(result["trim_exclusions"].as_u64().unwrap() > 0, "{result}");
+    enclosed(&result, truth);
+    for edges in [vec![], vec![[I::ANY; 3]]] {
+        let r = solve(edges);
+        assert_eq!(r["trim_exclusions"], 0);
+        assert_eq!(r["converged"], false);
+    }
+}
+
+#[test]
+fn a_trimmed_wall_retains_the_boundary_minimum() {
+    use super::search::{Domain, Sample};
+    struct Step;
+    impl Domain for Step {
+        fn valid(&mut self, s: Sample) -> bool {
+            s.id == 2 || s.point[0] <= 1. || s.point[2] <= 1.
+        }
+        fn excludes(&mut self, p: &Patch) -> bool {
+            let e = I::out(0.9999, 1.0001);
+            p.id == 1
+                && p.misses_edges(&[[e, I::ANY, I::ANY], [I::ANY, I::ANY, e]])
+                && !self.valid(p.center())
+        }
+    }
+    let a = Patch::new(
+        1,
+        Cell::plane(
+            [UNIT; 2],
+            [[0., 1., 0.], [0., 1., 3.], [3., 1., 0.], [3., 1., 3.]],
+        ),
+        -1.,
+    );
+    let b = Patch::new(
+        2,
+        Cell::plane(
+            [UNIT; 2],
+            [[2., 0., 2.], [2., 0., 2.1], [2.1, 0., 2.], [2.1, 0., 2.1]],
+        ),
+        1.,
+    );
+    let gap = Best::default().solve([Task::Wall(a, b, 0.985)], false, 0.025, 6000, Step);
+    assert!(gap["trim_exclusions"].as_u64().unwrap() > 0, "{gap}");
+    enclosed(&gap, 2_f64.sqrt());
 }

@@ -11,13 +11,15 @@ pub(super) struct Cell {
     dim: [usize; 2],
     pub uv: Domain,
     p: Vec<H>,
+    ruled: [bool; 2],
+    triangle: bool,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct Jet {
     pub position: V3,
     pub tangent: [V3; 2],
-    second: [V3; 3],
+    pub(super) second: [V3; 3],
 }
 
 fn blend(a: H, b: H, t: I) -> H {
@@ -162,6 +164,43 @@ impl Cell {
         let mut cells = vec![];
         for u in &us {
             for v in &vs {
+                // An exact run of identical control rows followed by an
+                // exact run of a second row gives (1-b(t))A + b(t)B in
+                // homogeneous coordinates. b is a sum of consecutive
+                // trailing B-splines. Its derivative is a positive multiple
+                // of one lower-degree basis function on this open span.
+                // Test raw poles AND weights, never rounded hull overlap.
+                let ruled = std::array::from_fn(|axis| {
+                    if order[axis] <= 2 {
+                        return false;
+                    }
+                    let index = |i: usize, j: usize| {
+                        let [a, b] = if axis == 0 { [i, j] } else { [j, i] };
+                        (u.from + a) * dims[1] + v.from + b
+                    };
+                    let differs = |&i: &usize| {
+                        (0..order[1 - axis]).any(|j| {
+                            let a = index(i - 1, j);
+                            let b = index(i, j);
+                            weights[a] != weights[b]
+                                || xyz_cm[3 * a..3 * a + 3] != xyz_cm[3 * b..3 * b + 3]
+                        })
+                    };
+                    (1..order[axis]).filter(differs).take(2).count() == 1
+                });
+                let triangle = (0..2).all(|i| order[i] == 2 || ruled[i]) && {
+                    let corner = |a, b| {
+                        let k = 3 * ((u.from + a) * dims[1] + v.from + b);
+                        &xyz_cm[k..k + 3]
+                    };
+                    let c = [
+                        corner(0, 0),
+                        corner(0, nv - 1),
+                        corner(nu - 1, nv - 1),
+                        corner(nu - 1, 0),
+                    ];
+                    (0..4).any(|i| c[i] == c[(i + 1) % 4])
+                };
                 let mut p = Vec::with_capacity(nu * nv);
                 for i in u.from..u.from + nu {
                     let row: Vec<_> = (v.from..v.from + nv)
@@ -189,10 +228,40 @@ impl Cell {
                     dim: order,
                     uv: [u.range, v.range],
                     p,
+                    ruled,
+                    triangle,
                 });
             }
         }
         Ok(cells)
+    }
+    // Each rational chart uses a disjoint local domain so native trim
+    // queries cannot collide at a seam. These are not native UV coordinates.
+    pub fn chart(index: usize, rows: usize, controls: Vec<(V3, I)>) -> Result<Self> {
+        ensure!(controls.len() == 3 * rows, "Invalid analytic chart");
+        let mut p = Vec::with_capacity(controls.len());
+        for ([x, y, z], w) in controls {
+            let h = [x * w, y * w, z * w, w];
+            ensure!(
+                w.lo > 0. && h.iter().all(|v| v.finite()),
+                "Unbounded analytic chart"
+            );
+            p.push(h);
+        }
+        let start = 2. * index as f64;
+        Ok(Self {
+            dim: [3, rows],
+            ruled: [false; 2],
+            triangle: false,
+            uv: [
+                I {
+                    lo: start,
+                    hi: start + 1.,
+                },
+                I { lo: 0., hi: 1. },
+            ],
+            p,
+        })
     }
     pub fn plane(uv: Domain, points: [[f64; 3]; 4]) -> Self {
         let p = points
@@ -205,7 +274,16 @@ impl Cell {
                 [x[0], x[1], x[2], I::ONE]
             })
             .collect();
-        Self { dim: [2; 2], uv, p }
+        Self {
+            dim: [2; 2],
+            uv,
+            p,
+            ruled: [false; 2],
+            triangle: false,
+        }
+    }
+    pub fn regularized(&self) -> bool {
+        self.triangle || self.ruled.contains(&true)
     }
     pub fn center(&self) -> [f64; 2] {
         self.uv.map(I::mid)
@@ -260,6 +338,8 @@ impl Cell {
             p,
             dim,
             uv: self.uv,
+            ruled: [false; 2],
+            triangle: false,
         }
     }
     fn range(&self, local: Option<[I; 2]>) -> H {
@@ -289,6 +369,49 @@ impl Cell {
         self.p.iter().map(|h| std::array::from_fn(|k| h[k] / h[3]))
     }
     pub fn jet(&self, at: Option<[f64; 2]>) -> Jet {
+        // A bilinear patch with a whole edge collapsed to A lies in
+        // triangle ABC even with unequal positive corner weights. For
+        // example with u=0 collapsed, the barycentric sum B+C strictly
+        // increases in u, and C/(B+C) strictly increases in v alone.
+        // Thus the normal is constant over the open cell and its limits.
+        // Use its center frame on the plane, keeping the full position
+        // hull. A collinear triangle still has no certifiable normal.
+        if at.is_none() && self.triangle {
+            return Jet {
+                position: hull(self.points()),
+                tangent: self.jet(Some(self.center())).tangent,
+                second: [[I::ZERO; 3]; 3],
+            };
+        }
+        // On *any* clipped subspan b is strictly increasing inside.
+        // Replacing it by a linear traversal between its endpoint rows
+        // preserves the complete image, orientation and one-sided limits.
+        // Only hulls use this chart. Native UV point checks, derivatives
+        // and the subdivision remain in the original parameterization.
+        if at.is_none() && self.regularized() {
+            let dim = std::array::from_fn(|i| if self.ruled[i] { 2 } else { self.dim[i] });
+            let index = |axis: usize, i| {
+                if self.ruled[axis] {
+                    i * (self.dim[axis] - 1)
+                } else {
+                    i
+                }
+            };
+            let mut p = Vec::with_capacity(dim[0] * dim[1]);
+            for i in 0..dim[0] {
+                for j in 0..dim[1] {
+                    p.push(self.p[index(0, i) * self.dim[1] + index(1, j)]);
+                }
+            }
+            return Self {
+                dim,
+                uv: self.uv,
+                p,
+                ruled: [false; 2],
+                triangle: false,
+            }
+            .jet(None);
+        }
         let local =
             at.map(|pt| std::array::from_fn(|i| ratio(pt[i], self.uv[i].lo, self.uv[i].hi)));
         let h = self.range(local);

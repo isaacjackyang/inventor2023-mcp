@@ -54,6 +54,9 @@ pub struct Leg {
     /// Full oriented NURBS data on an editable planar IAM spline.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) nurbs: Option<SplineGeometry>,
+    /// Oriented native interpolation points, distinct from NURBS control poles.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) fit: Option<spline::Fit>,
     reference_hash: Option<String>,
 }
 impl Leg {
@@ -73,9 +76,16 @@ impl Leg {
         if let Some(n) = &self.nurbs {
             ensure!(
                 self.source.spline().is_some(),
-                "NURBS data requires an IAM fixed or control point spline"
+                "NURBS data requires a planar IAM spline"
             );
             n.validate(self.from_mm, self.to_mm, self.length_mm)?;
+        }
+        if let Some(fit) = &self.fit {
+            ensure!(
+                self.source.spline() == Some(spline::Kind::Fit),
+                "Fit points require a planar IAM fit spline"
+            );
+            fit.validate(self)?;
         }
         route::validate_mid(self)
     }
@@ -83,6 +93,9 @@ impl Leg {
         std::mem::swap(&mut self.from_mm, &mut self.to_mm);
         if let Some(n) = &mut self.nurbs {
             n.reverse();
+        }
+        if let Some(fit) = &mut self.fit {
+            fit.points_mm.reverse();
         }
     }
 }
@@ -96,6 +109,11 @@ pub(super) fn matches(a: &[Leg], b: &[Leg]) -> bool {
                     _ => false,
                 }
                 && match (&p.nurbs, &q.nurbs) {
+                    (Some(a), Some(b)) => a.matches(b),
+                    (None, None) => true,
+                    _ => false,
+                }
+                && match (&p.fit, &q.fit) {
                     (Some(a), Some(b)) => a.matches(b),
                     (None, None) => true,
                     _ => false,
@@ -155,7 +173,7 @@ fn collection(s: &Obj, key: &str, part: bool) -> Result<Obj> {
     }
 }
 impl Pick {
-    pub(super) fn planar(&self) -> Result<&str> {
+    pub(in crate::modeling::volumes::machining) fn planar(&self) -> Result<&str> {
         ensure!(
             self.occurrence.is_none(),
             "Select a planar assembly sketch. Component proxy paths are not supported"
@@ -167,6 +185,7 @@ impl Pick {
             return None;
         }
         match self.curve {
+            Curve::Spline => Some(spline::Kind::Fit),
             Curve::FixedSpline => Some(spline::Kind::Fixed),
             Curve::ControlPointSpline => Some(spline::Kind::Control),
             _ => None,
@@ -175,10 +194,13 @@ impl Pick {
     pub(super) fn assembly_arc(&self) -> bool {
         self.curve == Curve::Arc && self.occurrence.is_none()
     }
-    pub(super) fn assembly_line(&self) -> bool {
+    pub(in crate::modeling::volumes::machining) fn assembly_line(&self) -> bool {
         self.curve == Curve::Line && self.occurrence.is_none()
     }
-    pub(super) fn validate(&self) -> Result<()> {
+    pub(in crate::modeling::volumes::machining) fn occurrence_line(&self) -> bool {
+        self.curve == Curve::Line && self.occurrence.is_some()
+    }
+    pub(in crate::modeling::volumes::machining) fn validate(&self) -> Result<()> {
         check::label(&self.sketch)?;
         check::index(self.index)?;
         if let Some(o) = &self.occurrence {
@@ -186,7 +208,7 @@ impl Pick {
         }
         Ok(())
     }
-    pub(super) fn entity(&self, c: &Obj) -> Result<Obj> {
+    pub(in crate::modeling::volumes::machining) fn entity(&self, c: &Obj) -> Result<Obj> {
         self.validate()?;
         let (s, owner) = locate(c, &self.sketch, self.occurrence.as_ref())?;
         let key = COLLECTIONS
@@ -215,6 +237,11 @@ fn read(e: &Obj, source: Pick) -> Result<Leg> {
         e.clone()
     };
     let leg = Leg {
+        fit: if source.spline() == Some(spline::Kind::Fit) {
+            spline::Fit::read(e).ok()
+        } else {
+            None
+        },
         nurbs: if source.spline().is_some() {
             // Keep legacy inspection available for uncommon spline forms
             // that cannot be represented as open clamped NURBS.

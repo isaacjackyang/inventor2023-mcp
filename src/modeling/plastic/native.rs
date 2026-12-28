@@ -97,6 +97,39 @@ impl Pad {
                     )?;
                     drive(x.a, &s, &anchor, &pt, center)?;
                 }
+                Outline::Sector { profile } => {
+                    let arcs = s.obj("SketchArcs")?;
+                    let mut endpoints = Vec::new();
+                    for q in &profile.arcs {
+                        let pt = |v: &[D; 2]| point(x.a, v[0].mm, v[1].mm).map(|p| p.as_arg());
+                        let arc = arcs.make(
+                            "AddByCenterStartEndPoint",
+                            vec![pt(&q.center)?, pt(&q.start)?, pt(&q.end)?, true.into()],
+                        )?;
+                        let center = arc.obj("CenterSketchPoint")?;
+                        let start = arc.obj("StartSketchPoint")?;
+                        let end = arc.obj("EndSketchPoint")?;
+                        drive(x.a, &s, &anchor, &center, &q.center)?;
+                        drive(x.a, &s, &anchor, &start, &q.start)?;
+                        let axis = profile.end_axis;
+                        distance(
+                            x.a,
+                            &s,
+                            &anchor,
+                            &end,
+                            &anchored(&q.end[axis]).expr,
+                            axis == 1,
+                            [q.end[0].mm + 2., q.end[1].mm + 2.],
+                        )?;
+                        endpoints.push([start, end]);
+                    }
+                    for axis in 0..2 {
+                        lines.call(
+                            "AddByTwoPoints",
+                            vec![endpoints[0][axis].as_arg(), endpoints[1][axis].as_arg()],
+                        )?;
+                    }
+                }
                 Outline::Rounded { corners } => {
                     let arcs = s.obj("SketchArcs")?;
                     let mut endpoints = Vec::new();
@@ -164,7 +197,7 @@ impl Pad {
     fn operation(&self) -> i32 {
         if self.cut { 20482 } else { 20481 }
     }
-    fn verify(&self, x: &Ctx<'_>) -> Result<()> {
+    fn verify(&self, x: &Ctx<'_>, first: bool) -> Result<()> {
         let s = x.c.obj("Sketches")?.item(self.sketch.as_str())?;
         ensure!(
             s.int("ConstraintStatus")? == 51713,
@@ -180,12 +213,17 @@ impl Pad {
         let mut arc_index = 0;
         for o in &self.outlines {
             match o {
-                Outline::Rounded { corners } => {
-                    for (k, q) in corners.iter().enumerate() {
+                Outline::Rounded { .. } | Outline::Sector { .. } => {
+                    let (arcs, axis): (&[Quarter], _) = match o {
+                        Outline::Rounded { corners } => (corners.as_slice(), None),
+                        Outline::Sector { profile } => (&profile.arcs, Some(profile.end_axis)),
+                        _ => unreachable!(),
+                    };
+                    for (k, q) in arcs.iter().enumerate() {
                         for d in q.center.iter().chain(&q.start) {
                             check(&anchored(d))?;
                         }
-                        check(&anchored(&q.end[1 - k % 2]))?;
+                        check(&anchored(&q.end[axis.unwrap_or(1 - k % 2)]))?;
                         arc_index += 1;
                         let arc = s.obj("SketchArcs")?.item(arc_index)?;
                         for (label, pair) in [
@@ -226,12 +264,18 @@ impl Pad {
             .features()?
             .obj("ExtrudeFeatures")?
             .item(self.name.as_str())?;
+        let health = f.int("HealthStatus")?;
+        let suppressed = f.flag("Suppressed")?;
+        let op = f.int("Operation")?;
+        // Inventor can persist the initial join in an empty IPT as NewBody.
+        // Accept this only on the first additive feature. All later pads
+        // must keep their exact Join/Cut operation and the one-solid check.
+        let base_body = first && !self.cut && op == 20485;
         ensure!(
-            f.int("HealthStatus")? == 11778
-                && !f.flag("Suppressed")?
-                && f.int("Operation")? == self.operation(),
-            "Unhealthy or modified extrusion {}",
-            self.name
+            health == 11778 && !suppressed && (op == self.operation() || base_body),
+            "Extrusion {}: health={health}, suppressed={suppressed}, operation={op}, expected={}, initial={first}",
+            self.name,
+            self.operation()
         );
         if let Some(base) = &self.station {
             let plane = s.obj("PlanarEntity")?;
@@ -311,15 +355,41 @@ impl Plan {
             x.features()?.int("Count")? as usize == self.pads.len(),
             "Resize requires the original isolated feature stack"
         );
-        for pad in &self.pads {
-            pad.verify(x)
+        for (index, pad) in self.pads.iter().enumerate() {
+            pad.verify(x, index == 0)
                 .with_context(|| format!("Verifying {}", pad.name))?;
         }
         let all = x.c.obj("SurfaceBodies")?;
         ensure!(all.int("Count")? == 1, "Expected exactly one body");
         let body = all.item(1)?;
         ensure!(body.flag("IsSolid")?, "Expected closed solid");
-        if let Some(tiers) = self.rest_rings()? {
+        if self.circular_support() {
+            // Full circles may have no vertices. Check each horizontal
+            // support area independently of the total body volume.
+            let faces = body.obj("Faces")?;
+            for (z_key, area_key) in [
+                ("shoulder_z_mm", "shoulder_area_mm2"),
+                ("seat_z_mm", "seat_area_mm2"),
+            ] {
+                let level = self.metrics[z_key].as_f64().context("Missing level")?;
+                let mut area = 0.;
+                for i in 1..=faces.int("Count")? {
+                    let face = faces.item(i)?;
+                    if face.int("SurfaceType")? == 5890
+                        && (xyz(&face.obj("PointOnFace")?)?[2] - level).abs() < 1e-5
+                    {
+                        area += 100. * face.obj("Evaluator")?.number("Area")?;
+                    }
+                }
+                near(
+                    area,
+                    self.metrics[area_key]
+                        .as_f64()
+                        .context("Missing support area")?,
+                    area_key,
+                )?;
+            }
+        } else if let Some(tiers) = self.rest_rings()? {
             let vertices = body.obj("Vertices")?;
             let mut expected: Vec<_> = tiers
                 .into_iter()

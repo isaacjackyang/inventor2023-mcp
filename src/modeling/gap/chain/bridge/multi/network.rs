@@ -57,6 +57,7 @@ pub(super) struct Network {
     pub duplicates: Vec<Vec<i32>>,
     pub curves: seams::Matches,
     pub endpoints: BTreeMap<i32, [P3; 2]>,
+    pub lines: BTreeSet<i32>,
 }
 fn root(parent: &mut [usize], mut i: usize) -> usize {
     while parent[i] != i {
@@ -247,6 +248,12 @@ impl Network {
             .collect();
         Ok(Self {
             endpoints,
+            lines: segments
+                .iter()
+                .enumerate()
+                .filter(|(_, s)| s.line)
+                .map(|(i, _)| i as i32 + 1)
+                .collect(),
             curves,
             graph,
             keys,

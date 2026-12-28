@@ -1,16 +1,21 @@
-//! Clearance screening over a prescribed, piecewise-linear insertion path.
+//! Clearance screening and optional automatic routing for a piecewise-linear insertion path.
 //! No force or material model. All dimensions are in the hook frame.
 use super::*;
+mod route;
+use route::AutoRoute;
 
 request!(SnapPath {
     /// Either member of a matched snap_fit pair.
     design:Plastic,
-    /// Ordered keyframes, 2..2048. Offset and deflection vary linearly on each segment.
+    /// Ordered keyframes, 2..2048. Use exactly two endpoints with auto_route.
     positions:Vec<SnapPosition>,
     /// Optional clearance to exceed strictly, in mm. Default 0.
     clearance_mm:Option<f64>,
-    /// Maximum midpoint bisections per branch, 0..16. Default 12. Total sample budget 8192.
-    max_depth:Option<usize>
+    /// Maximum midpoint bisections per branch, 0..16. Default 12. Up to 8192 samples per path check.
+    max_depth:Option<usize>,
+    /// Search from the first position to the second with reversible bending. Offset is monotone unless offset_limits_mm is provided.
+    /// On success, routing.waypoints can be replayed as positions without auto_route.
+    auto_route:Option<AutoRoute>
 });
 
 #[derive(Clone, Copy)]
@@ -81,13 +86,13 @@ impl Pair {
             pos,
         })
     }
-    fn bound(&self, a: &Frame, b: &Frame) -> f64 {
+    fn bars(&self, a: f64, b: f64) -> [Rect; 2] {
         let r = 2. * self.arm + self.length - self.gap;
-        let x = r + a.pos.offset_mm.min(b.pos.offset_mm) - self.depth;
-        let u = r + a.pos.offset_mm.max(b.pos.offset_mm);
+        let x = r + a.min(b) - self.depth;
+        let u = r + a.max(b);
         // Swept keeper bars cover all intermediate translations, even if the
         // arm and keeper move at the same time.
-        let bars = [
+        [
             Rect {
                 lo: [x, 0.],
                 hi: [u, 2. * self.arm - self.engagement - self.gap],
@@ -96,32 +101,49 @@ impl Pair {
                 lo: [x, 3. * self.arm + self.tooth - self.engagement],
                 hi: [u, 5. * self.arm],
             },
-        ];
-        let separation = |f: &Frame| {
-            bars.iter()
-                .map(|rect| rect.distance(&f.bent.profile))
-                .fold(f64::INFINITY, f64::min)
-                - f.bent.chord_error
-                - 1e-7
-        };
-        let d = separation(a);
-        if a.bent.p == b.bent.p {
-            return d.min(self.gap);
+        ]
+    }
+    // Enclose both projected keeper bars over a simultaneous translation
+    // in X and Y. This enclosure is exact for individual axis moves.
+    fn swept_bars(&self, a: SnapPosition, b: SnapPosition) -> [Rect; 2] {
+        let mut bars = self.bars(a.offset_mm, b.offset_mm);
+        for bar in &mut bars {
+            bar.lo[1] += a.lift().min(b.lift());
+            bar.hi[1] += a.lift().max(b.lift());
         }
+        bars
+    }
+    fn separation(bars: &[Rect; 2], profile: &[P2], chord_error: f64) -> f64 {
+        bars.iter()
+            .map(|rect| rect.distance(profile))
+            .fold(f64::INFINITY, f64::min)
+            - chord_error
+            - 1e-7
+    }
+    fn motion(&self, a: f64, b: f64) -> f64 {
         // For p = sin(theta_tip), c = sqrt(1-p²), A = integral(1/c(t)),
         // B = integral(s(t)/c(t)) up to t, s(t)=p*t*(2-t).
         // A>=1, A'<=p/c³, B'<=1/c³, B/A<=p. Differentiate L*(t,-B)/A
         // and add the rotation speed of any point up to radius R from its center.
         // p varies monotonically with depression, so the nearer endpoint is
         // at most |delta p|/2 away in p. The width clearance stays fixed.
-        let p = a.bent.p.max(b.bent.p);
+        let p = a.max(b);
         let c = (1. - p * p).sqrt();
         let h = self.arm * 0.5;
         let radius = (self.flat + self.ramp)
             .hypot(h)
             .max(self.flat.hypot(h + self.tooth));
         let speed = self.length * p.hypot(1. + p * p) / c.powi(3) + radius / c;
-        (d.min(separation(b)) - speed * (a.bent.p - b.bent.p).abs() * 0.5).min(self.gap)
+        speed * (a - b).abs() * 0.5
+    }
+    fn bound(&self, a: &Frame, b: &Frame) -> f64 {
+        let bars = self.swept_bars(a.pos, b.pos);
+        let separation = |f: &Frame| Self::separation(&bars, &f.bent.profile, f.bent.chord_error);
+        let d = separation(a);
+        if a.bent.p == b.bent.p {
+            return d.min(self.gap);
+        }
+        (d.min(separation(b)) - self.motion(a.bent.p, b.bent.p)).min(self.gap)
     }
 }
 
@@ -185,6 +207,8 @@ impl Search<'_> {
         let m = self.pair.frame(SnapPosition {
             offset_mm: a.pos.offset_mm.midpoint(b.pos.offset_mm),
             deflection_mm: a.pos.deflection_mm.midpoint(b.pos.deflection_mm),
+            lift_mm: (a.pos.lift_mm.is_some() || b.pos.lift_mm.is_some())
+                .then(|| a.pos.lift().midpoint(b.pos.lift())),
         })?;
         self.samples += 1;
         if self.interference(&m, seg, t) {
@@ -211,8 +235,16 @@ pub fn snap_fit_path(req: SnapPath) -> Result<Value> {
         pair.state(pos)
             .with_context(|| format!("Position {}", i + 1))?;
     }
+    if let Some(options) = req.auto_route {
+        return route::plan(&pair, &req.positions, target, depth, options);
+    }
+    screen(&pair, &req.positions, target, depth)
+}
+
+fn screen(pair: &Pair, positions: &[SnapPosition], target: f64, depth: usize) -> Result<Value> {
+    let n = positions.len();
     let mut search = Search {
-        pair: &pair,
+        pair,
         target,
         depth,
         samples: n,
@@ -222,10 +254,10 @@ pub fn snap_fit_path(req: SnapPath) -> Result<Value> {
         unresolved: None,
         hit: None,
     };
-    let mut a = pair.frame(req.positions[0])?;
+    let mut a = pair.frame(positions[0])?;
     let mut evaluated = 1;
     if !search.interference(&a, 1, 0.) {
-        for (i, pos) in req.positions.iter().enumerate().skip(1) {
+        for (i, pos) in positions.iter().enumerate().skip(1) {
             let b = pair.frame(*pos)?;
             evaluated += 1;
             if search.interference(&b, i, 1.) {
@@ -251,7 +283,7 @@ pub fn snap_fit_path(req: SnapPath) -> Result<Value> {
         "limiting_interval":if clear {search.limiting}else{None},"first_unresolved":search.unresolved,
         "interference_sample":search.hit,"positions":n,"evaluated_positions":evaluated,
         "midpoint_samples":search.samples-n,"bounded_intervals":search.leaves,
-        "scope":"Only the supplied linear segments, indexed from 1. Rigid centered keeper, inextensible cantilever and rigid tooth. Estimated bar distances include chord and motion allowances and are capped by lateral gap. Unresolved does not imply a collision. No self-contact, forces, friction, stress, tolerances or material failure."}),
+        "scope":"Only the supplied linear segments, indexed from 1. Keeper translated in XY and centered across the width, inextensible cantilever and rigid tooth. Estimated bar distances include chord and motion allowances and are capped by lateral gap. Unresolved does not imply a collision. No self-contact, forces, friction, stress, tolerances or material failure."}),
     )
 }
 #[cfg(test)]

@@ -41,10 +41,10 @@ pub(in crate::modeling) fn duplicate(
     );
     Ok(())
 }
-fn opened(a: &Obj, file: &Path) -> Result<Obj> {
+fn opened(a: &Obj, file: &Path, visible: bool) -> Result<Obj> {
     let doc = typed(
         a.obj("Documents")?
-            .make("Open", vec![text(file)?.into(), false.into()])?,
+            .make("Open", vec![text(file)?.into(), visible.into()])?,
     )?;
     ensure!(
         doc.text("FullFileName")?.eq_ignore_ascii_case(text(file)?),
@@ -57,6 +57,43 @@ pub(in crate::modeling) fn run<T>(
     file: &Path,
     f: impl FnOnce(&Ctx<'_>) -> Result<T>,
 ) -> Result<T> {
+    run_open(a, file, false, f)
+}
+
+// ImportedComponents.Add can write to the active part even if the collection
+// came from another file. Use only with a fresh, private empty template.
+pub(in crate::modeling) fn run_active_import<T>(
+    a: &Obj,
+    file: &Path,
+    f: impl FnOnce(&Ctx<'_>) -> Result<T>,
+) -> Result<T> {
+    run_open(a, file, true, f)
+}
+
+// Preserve both diagnostics if an operation and its cleanup fail together.
+// Always run COM cleanup before propagating an unwind.
+pub(in crate::modeling) fn with_cleanup<T>(
+    work: impl FnOnce() -> Result<T>,
+    cleanup: impl FnOnce() -> Result<()>,
+) -> Result<T> {
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+    let restored = cleanup();
+    match result {
+        Err(panic) => std::panic::resume_unwind(panic),
+        Ok(Err(err)) => match restored {
+            Ok(()) => Err(err),
+            Err(recovery) => Err(err.context(format!("Cleanup failed: {recovery:#}"))),
+        },
+        Ok(Ok(value)) => restored.map(|_| value),
+    }
+}
+
+fn run_open<T>(
+    a: &Obj,
+    file: &Path,
+    visible: bool,
+    f: impl FnOnce(&Ctx<'_>) -> Result<T>,
+) -> Result<T> {
     // Direct Close can erase the user's Undo and Redo stacks. Keep
     // the open and all in-memory edits inside a disposable transaction.
     // Save Copy As persists independently of the open transaction. Reopen
@@ -65,20 +102,30 @@ pub(in crate::modeling) fn run<T>(
         "StartTransactionForDocumentOpen",
         vec!["MCP component copy".into()],
     )?;
-    let result = (|| {
-        let doc = opened(a, file)?;
-        wrapper.call("IdentifyForDocumentOpen", vec![doc.as_arg()])?;
-        let component = doc.obj("ComponentDefinition")?;
-        f(&Ctx {
-            a,
-            c: &component,
-            d: &doc,
-        })
-    })();
-    wrapper
-        .call("Abort", vec![])
-        .with_context(|| format!("Close isolated copy {}", file.display()))?;
-    result
+    with_cleanup(
+        || {
+            let doc = opened(a, file, visible)?;
+            wrapper.call("IdentifyForDocumentOpen", vec![doc.as_arg()])?;
+            if visible {
+                ensure!(
+                    active(a)?.same(&doc)?,
+                    "Private import target did not become active"
+                );
+            }
+            let component = doc.obj("ComponentDefinition")?;
+            f(&Ctx {
+                a,
+                c: &component,
+                d: &doc,
+            })
+        },
+        || {
+            wrapper
+                .call("Abort", vec![])
+                .with_context(|| format!("Close isolated copy {}", file.display()))?;
+            Ok(())
+        },
+    )
 }
 pub(in crate::modeling) fn save_copy(d: &Obj, input: &Path, file: &Path) -> Result<()> {
     ensure!(
@@ -97,4 +144,31 @@ pub(in crate::modeling) fn save_copy(d: &Obj, input: &Path, file: &Path) -> Resu
         "Save Copy As failed"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::with_cleanup;
+    #[test]
+    fn restores_even_while_unwinding() {
+        let mut calls = 0;
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = with_cleanup::<()>(
+                || panic!("failure"),
+                || {
+                    calls += 1;
+                    Ok(())
+                },
+            );
+        }));
+        assert!(panic.is_err());
+        assert_eq!(calls, 1);
+    }
+    #[test]
+    fn reports_failure_and_cleanup_errors() {
+        let r = with_cleanup::<()>(|| anyhow::bail!("import"), || anyhow::bail!("abort"));
+        let message = format!("{:#}", r.unwrap_err());
+        assert!(message.contains("import") && message.contains("abort"));
+        assert!(with_cleanup(|| Ok(()), || anyhow::bail!("abort")).is_err());
+    }
 }

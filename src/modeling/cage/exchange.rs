@@ -144,11 +144,15 @@ fn stl(bytes: &[u8], scale: f64) -> Result<Vec<[P3; 3]>> {
     if bytes.len() >= 84
         && bytes.len() == 84 + 50 * u32::from_le_bytes(bytes[80..84].try_into()?) as usize
     {
-        for record in bytes[84..].chunks_exact(50) {
+        for record in bytes[84..].as_chunks::<50>().0 {
             ensure!(result.len() < 16384, "Too many STL facets");
             let mut t = [[0.; 3]; 3];
-            for (x, b) in t.iter_mut().flatten().zip(record[12..48].chunks_exact(4)) {
-                *x = f32::from_le_bytes(b.try_into()?) as f64 * scale;
+            for (x, b) in t
+                .iter_mut()
+                .flatten()
+                .zip(record[12..48].as_chunks::<4>().0)
+            {
+                *x = f32::from_le_bytes(*b) as f64 * scale;
             }
             result.push(t);
         }

@@ -495,12 +495,9 @@ impl SpatialNetwork {
         let ellipse_motion = example
             .as_ref()
             .map(|v| ellipses.iter().map(|f| f.motion(v)).collect::<Vec<_>>());
-        let point_motion = example.as_ref().map(|v| {
-            v[..count * 3]
-                .chunks_exact(3)
-                .map(|p| [p[0], p[1], p[2]])
-                .collect::<Vec<_>>()
-        });
+        let point_motion = example
+            .as_ref()
+            .map(|v| v[..count * 3].as_chunks::<3>().0.to_vec());
         let curve_motion = example
             .as_ref()
             .map(|v| frames.iter().map(|f| f.motion(v)).collect::<Vec<_>>());

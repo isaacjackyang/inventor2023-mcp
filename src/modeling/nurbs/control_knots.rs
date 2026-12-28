@@ -3,7 +3,10 @@
 use super::*;
 mod native;
 pub(super) use native::compact;
-pub use native::{ControlShape, inspect_control_spline, probe_control_knots, reshape_control};
+pub use native::{
+    ControlShape, ControlWeightsCopy, FixedWeightsCopy, control_weights_copy, fixed_weights_copy,
+    inspect_control_spline, probe_control_knots, reshape_control,
+};
 
 request!(ReadControlSpline {
     document_id: String,

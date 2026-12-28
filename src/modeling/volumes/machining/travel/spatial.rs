@@ -106,7 +106,7 @@ pub(crate) struct Guide {
     end_scale: Option<f64>,
     /// Independent tangent cubic spans in the cut frame. Cross each normal plane once in forward order.
     #[serde(skip_serializing_if = "Option::is_none")]
-    rail: Option<Vec<RailSpan>>,
+    pub(in crate::modeling::volumes::machining) rail: Option<Vec<RailSpan>>,
     /// xy (default) varies size and twist. none controls only twist. Requires rail.
     #[serde(skip_serializing_if = "Option::is_none")]
     scaling: Option<RailScaling>,
@@ -168,7 +168,40 @@ pub(crate) struct Leg3 {
     pub length_mm: f64,
     pub turn_deg: f64,
 }
+#[derive(Serialize, Deserialize, JsonSchema, Clone)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct IamCurve {
+    /// Native IAM curve selector from assembly_cut_curves. Omit occurrence.
+    pub source: native::edit::Pick,
+    /// Hash of the original curve identity. Never transfer it to a different curve.
+    pub reference_hash: String,
+    /// Trace both endpoints of a projected IAM line back to the original IPT line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub via_3d: Option<LineMates>,
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct LineMates {
+    /// 3D line selector from assembly_cut_curves, including the part occurrence.
+    pub source: native::edit::Pick,
+    /// Reference hash returned for the original 3D line.
+    pub reference_hash: String,
+    /// Existing zero-offset IAM mates connecting the projected work points to the 3D line's start and end, in line order.
+    pub mates: [String; 2],
+}
+
+#[derive(Serialize, Deserialize, JsonSchema, Clone)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct IamSources {
+    /// All native path segments in travel order, from one existing IAM sketch.
+    pub path: Vec<IamCurve>,
+    /// All guide segments from a separate IAM sketch. Omit for an unguided sweep.
+    pub guide: Option<Vec<IamCurve>>,
+}
+
 pub(crate) struct Data {
+    pub iam: Option<IamSources>,
     pub source: Vec<Leg3>,
     pub stages: Vec<Stage>,
     pub path: Vec<Leg3>,
@@ -177,6 +210,64 @@ pub(crate) struct Data {
     pub wires: Vec<Vec<Edge>>,
 }
 impl Data {
+    pub(in crate::modeling::volumes::machining) fn bind(
+        &mut self,
+        binding: &IamSources,
+    ) -> Result<()> {
+        ensure!(
+            self.space_legs().next().is_none()
+                && binding.path.len() == self.path.len()
+                && binding.guide.as_ref().map(Vec::len) == self.rail.as_ref().map(Vec::len),
+            "Bind every path and guide segment. Do not mix IAM and occurrence sources"
+        );
+        let mut seen = BTreeSet::new();
+        let mut ids = BTreeSet::new();
+        let mut sketches = BTreeSet::new();
+        for chain in std::iter::once(&binding.path).chain(binding.guide.iter()) {
+            let name = chain
+                .first()
+                .context("Empty IAM sweep chain")?
+                .source
+                .planar()?;
+            ensure!(
+                sketches.insert(name.to_lowercase()),
+                "Use separate native sketches for path and guide"
+            );
+            for curve in chain {
+                curve.source.validate()?;
+                if let Some(original) = &curve.via_3d {
+                    original.source.validate()?;
+                    for name in &original.mates {
+                        check::label(name)?;
+                    }
+                    ensure!(
+                        curve.source.assembly_line()
+                            && original.source.occurrence_line()
+                            && original.reference_hash.len() == 64
+                            && original
+                                .reference_hash
+                                .bytes()
+                                .all(|b| b.is_ascii_hexdigit())
+                            && !original.mates[0].eq_ignore_ascii_case(&original.mates[1]),
+                        "Bind a projected IAM line to a keyed IPT line and two distinct mates"
+                    );
+                }
+                ensure!(
+                    curve.source.planar()? == name && seen.insert(&curve.source),
+                    "Use one IAM sketch per chain with distinct curves"
+                );
+                let hash = &curve.reference_hash;
+                ensure!(
+                    hash.len() == 64
+                        && hash.bytes().all(|b| b.is_ascii_hexdigit())
+                        && ids.insert(hash.to_lowercase()),
+                    "Missing or duplicate IAM sweep curve key"
+                );
+            }
+        }
+        self.iam = Some(binding.clone());
+        Ok(())
+    }
     pub fn space_legs(&self) -> impl Iterator<Item = &Leg3> {
         self.path
             .iter()
@@ -295,6 +386,7 @@ pub(in crate::modeling::volumes::machining) fn prepare(
             "scale_upper_bound":motion.pairing.peak,"rail_points_world_mm":motion.pairing.points});
     }
     let data = Data {
+        iam: None,
         source: vec![],
         stages: vec![],
         path: motion.path,

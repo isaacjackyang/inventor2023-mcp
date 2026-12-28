@@ -247,6 +247,8 @@ pub enum Dispatch {
     FeatureWorkPlaneInput = 0xf21b5bbf_dba8_480a_95a6_83d27d52343b,
     FeatureSketchPlaneInput = 0x77244784_a1c1_429e_a61f_e6e480b8dfef,
     FeatureVectorInput = 0xf302d8d2_7df4_4ad2_9933_9037eb507a90,
+    PlanarSketch = 0x2c16787f_83ff_11d4_8ddb_0010b541caa8,
+    PointWorkPointDef = 0x28dd48d1_8d70_11d4_8dde_0010b541caa8,
     SplineFitPointConstraint = 0x8006a07a_ecc4_11d4_8de9_0010b541caa8,
     SplineFitPointsConstraint3D = 0x641d6ed0_4df1_4fa3_b04d_86107c00a62b,
     GroundConstraint3D = 0x38876920_588a_4f80_a4b1_1f2e3562fb19,
@@ -631,6 +633,30 @@ mod arrays {
                 })
             }))
         }
+        /// Oriented normal from a Face.Evaluator at a point on the trimmed face.
+        pub fn face_normal_at_mm(&self, p: [f64; 3]) -> Result<[f64; 3]> {
+            ensure!(p.iter().all(|x| x.is_finite()), "Invalid face point");
+            let mut input = Array::doubles(&p.map(|x| x * 0.1))?;
+            let mut output = Array(std::ptr::null_mut());
+            // The two owned array slots are stable throughout Invoke.
+            unsafe {
+                self.call(
+                    "GetNormalAtPoint",
+                    vec![input.byref(VT_R8), output.byref(VT_R8)],
+                )?;
+            }
+            output.double_values::<3>()
+        }
+        pub fn face_normal_at_uv(&self, uv: [f64; 2]) -> Result<[f64; 3]> {
+            ensure!(uv.iter().all(|x| x.is_finite()), "Invalid face parameters");
+            let mut input = Array::doubles(&uv)?;
+            let mut output = Array(std::ptr::null_mut());
+            // Independent SAFEARRAYs are live through this synchronous call.
+            unsafe {
+                self.call("GetNormal", vec![input.byref(VT_R8), output.byref(VT_R8)])?;
+            }
+            output.double_values::<3>()
+        }
         /// Surface point and U, V first partials, with lengths in mm.
         pub fn surface_jet(&self, uv: [f64; 2]) -> Result<[[f64; 3]; 3]> {
             ensure!(
@@ -787,7 +813,9 @@ mod arrays {
                 "Invalid stroke point"
             );
             Ok(values
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|p| std::array::from_fn(|i| p[i] * 10.))
                 .collect())
         }
@@ -910,7 +938,9 @@ mod arrays {
                 "Invalid edge coordinates"
             );
             Ok(vals
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|v| [v[0] * 10., v[1] * 10., v[2] * 10.])
                 .collect())
         }
@@ -957,15 +987,16 @@ mod arrays {
             );
             Ok(Facets {
                 pts: pts
-                    .chunks_exact(3)
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
                     .map(|p| [p[0] * 10., p[1] * 10., p[2] * 10.])
                     .collect(),
-                normals: normals
-                    .chunks_exact(3)
-                    .map(|p| [p[0], p[1], p[2]])
-                    .collect(),
+                normals: normals.as_chunks::<3>().0.to_vec(),
                 tris: ids
-                    .chunks_exact(3)
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
                     .map(|p| [p[0] as usize - 1, p[1] as usize - 1, p[2] as usize - 1])
                     .collect(),
             })
@@ -1214,6 +1245,26 @@ impl Obj {
             vec![row.into(), column.into(), value.into()],
         )?;
         Ok(())
+    }
+    /// Native BSTR results, including null strings for unbounded iFeature inputs.
+    pub fn out_strings<const N: usize>(&self, method: &str) -> Result<[String; N]> {
+        let mut out: [BSTR; N] = std::array::from_fn(|_| BSTR::new());
+        let args = out
+            .iter_mut()
+            .map(|slot| {
+                let mut arg = V::default();
+                // SAFETY: Each initialized BSTR has its own stable slot through Invoke.
+                // BYREF variants do not free it. Rust drops partial results on failure.
+                unsafe {
+                    let inner = &mut *arg.Anonymous.Anonymous;
+                    inner.vt = VT_BSTR | VT_BYREF;
+                    inner.Anonymous.pbstrVal = slot;
+                }
+                arg
+            })
+            .collect();
+        self.call(method, args)?;
+        Ok(out.map(|s| s.to_string()))
     }
     pub fn out_numbers<const N: usize>(&self, method: &str) -> Result<[f64; N]> {
         let mut out = [0.; N];

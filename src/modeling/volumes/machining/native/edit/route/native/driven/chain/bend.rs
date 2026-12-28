@@ -1,5 +1,5 @@
 //! Verify both tangencies by identity and signed path traversal.
-//! A two-line dimension can drive the turn independently of the radius.
+//! A two-line dimension or three radial points can drive the turn.
 use super::*;
 
 fn tangent_turn(arc: Arc, incoming: P3, outgoing: P3, angular: bool) -> Result<()> {
@@ -18,6 +18,19 @@ fn tangent_turn(arc: Arc, incoming: P3, outgoing: P3, angular: bool) -> Result<(
         "Expected a tangent turn between oriented sweep lines"
     );
     Ok(())
+}
+
+fn direction(leg: &Leg, end: bool) -> Result<P3> {
+    if leg.source.assembly_line() {
+        return Ok(sub(leg.to_mm, leg.from_mm));
+    }
+    let arc = Arc::read(leg)?;
+    let start = cross(arc.axis, arc.radial);
+    Ok(if end {
+        rotate(start, arc.axis, arc.angle)
+    } else {
+        start
+    })
 }
 
 fn tangencies(entity: &Obj, before: &Obj, after: &Obj) -> Result<[String; 2]> {
@@ -67,25 +80,28 @@ pub(super) fn inspect(
     requested: Option<f64>,
 ) -> Result<(Obj, f64, Value, Vertex, Option<turn::Turn>)> {
     ensure!(
-        i > 0
-            && i + 1 < legs.len()
-            && legs[i - 1].source.assembly_line()
-            && legs[i + 1].source.assembly_line(),
-        "Each driven bend must join two straight sweep segments"
+        i > 0 && i + 1 < legs.len(),
+        "Each driven bend chain must start and end with a straight segment"
     );
     let arc = Arc::read(&legs[i])?;
-    let direction = |l: &Leg| sub(l.to_mm, l.from_mm);
     let entry = path.item(i as i32)?.obj("SketchEntity")?;
     let exit = path.item(i as i32 + 2)?.obj("SketchEntity")?;
-    let angle = dimensions.angles.remove(&edge(key(&entry)?, key(&exit)?)?);
+    let angle = if let Some(dim) = dimensions
+        .radial
+        .remove(&key(&entity.obj("CenterSketchPoint")?)?)
+    {
+        Some(dim)
+    } else {
+        dimensions.angles.remove(&edge(key(&entry)?, key(&exit)?)?)
+    };
     ensure!(
         requested.is_none() || angle.is_some(),
         "Tangent bends have a fixed angle. Edit radius_mm instead"
     );
     tangent_turn(
         arc,
-        direction(&legs[i - 1]),
-        direction(&legs[i + 1]),
+        direction(&legs[i - 1], true)?,
+        direction(&legs[i + 1], false)?,
         angle.is_some(),
     )?;
     let turn = angle
@@ -101,23 +117,20 @@ pub(super) fn inspect(
         dim.obj("Entity")?.same(entity)?,
         "Radius belongs to a different arc"
     );
-    let mut center = Vertex::new(
+    let center = Vertex::new(
         x,
         entity.obj("CenterSketchPoint")?,
         entity,
         arc.center,
         true,
     )?;
-    let row = center.check(None)?;
-    // Inventor reports the center through the arc-center constraint, not
-    // AttachedEntities. Any attachment would mean another curve uses it.
-    ensure!(
-        center.ground.is_none() && center.point.obj("AttachedEntities")?.int("Count")? == 0,
-        "Shared or fixed sweep arc center"
-    );
-    let mut identity = json!({"arc_key":id,"center_key":row["key"],"tangent_keys":tangents,"orientation":"quarter_turn"});
+    let mut identity = json!({"arc_key":id,"center_key":key(&center.point)?,"tangent_keys":tangents,"orientation":"quarter_turn"});
     if let Some(driver) = &turn {
-        identity["orientation"] = json!("tangent_turn");
+        identity["orientation"] = json!(if driver.radial.is_some() {
+            "radial_turn"
+        } else {
+            "tangent_turn"
+        });
         identity["angle"] = driver.identity.clone();
     }
     Ok((dim, arc.radius, identity, center, turn))

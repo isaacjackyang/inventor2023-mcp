@@ -1,9 +1,10 @@
-//! Each adjustable turn replaces one axis constraint with a native
-//! two-line dimension. Its numeric value can be the arc's supplement.
+//! Angular dimensions can use the flanking lines or the arc's own
+//! start, center and end. Their value can be the turn's supplement.
 use super::*;
 
 pub(super) struct Turn {
     pub(super) parameter: Obj,
+    pub(super) radial: Option<Obj>,
     pub(super) degrees: f64,
     pub(super) edited: bool,
     pub(super) identity: Value,
@@ -47,7 +48,7 @@ fn supplement(entry: (P2, P2), exit: (P2, P2), arc_deg: f64, value: f64, text: P
     let theta = cross.abs().atan2(u[0] * v[0] + u[1] * v[1]).to_degrees();
     ensure!(
         mag(u) > EPS && mag(v) > EPS && (theta - arc_deg).abs() < EPS,
-        "Native sweep lines and arc disagree"
+        "Native angle rays and arc disagree"
     );
     // A narrow sector can push the annotation outside the wedge. Prefer
     // the measured geometry whenever the two possible angles are distinct.
@@ -55,7 +56,7 @@ fn supplement(entry: (P2, P2), exit: (P2, P2), arc_deg: f64, value: f64, text: P
     let other = (180. - value - arc_deg).abs();
     ensure!(
         primary.min(other) < EPS,
-        "Two-line angle disagrees with the native turn"
+        "Dimension disagrees with the native turn"
     );
     // Close to 90 degrees both residuals may pass the geometry tolerance.
     // Only use the text sector for ties within floating-point roundoff.
@@ -84,14 +85,46 @@ pub(super) fn read(
     arc: Arc,
     requested: Option<f64>,
 ) -> Result<Turn> {
-    let before = path.item(i as i32)?;
-    let after = path.item(i as i32 + 2)?;
-    let (a, b) = (before.obj("SketchEntity")?, after.obj("SketchEntity")?);
-    let (one, two) = (dim.obj("LineOne")?, dim.obj("LineTwo")?);
+    let radial = dim.int("Type")? == 83906304;
+    let (a, b, one, two, incoming, outgoing) = if radial {
+        let node = path.item(i as i32 + 1)?;
+        let mut a = entity.obj("StartSketchPoint")?;
+        let mut b = entity.obj("EndSketchPoint")?;
+        if node.flag("OpposedToSketchEntity")? {
+            std::mem::swap(&mut a, &mut b);
+        }
+        let center = entity.obj("CenterSketchPoint")?;
+        ensure!(
+            dim.obj("PointTwo")?.same(&center)?,
+            "Angle vertex is not the arc center"
+        );
+        let q = xy_mm(&center.obj("Geometry")?)?;
+        let u = xy_mm(&a.obj("Geometry")?)?;
+        let v = xy_mm(&b.obj("Geometry")?)?;
+        (
+            a,
+            b,
+            dim.obj("PointOne")?,
+            dim.obj("PointThree")?,
+            (q, u),
+            (q, v),
+        )
+    } else {
+        let before = path.item(i as i32)?;
+        let after = path.item(i as i32 + 2)?;
+        (
+            before.obj("SketchEntity")?,
+            after.obj("SketchEntity")?,
+            dim.obj("LineOne")?,
+            dim.obj("LineTwo")?,
+            chord(&before)?,
+            chord(&after)?,
+        )
+    };
     let first = one.same(&a)?;
     ensure!(
         (first && two.same(&b)?) || (one.same(&b)? && two.same(&a)?),
-        "Two-line angle endpoints changed"
+        "Sweep angle endpoints changed"
     );
     let p = dim.obj("Parameter")?;
     let name = p.text("Name")?;
@@ -110,8 +143,8 @@ pub(super) fn read(
         "Require an independent literal driving angle without readers"
     );
     let supplementary = supplement(
-        chord(&before)?,
-        chord(&after)?,
+        incoming,
+        outgoing,
         entity.number("SweepAngle")?.abs().to_degrees(),
         value,
         xy_mm(&dim.obj("TextPoint")?)?,
@@ -132,6 +165,7 @@ pub(super) fn read(
         "parameter":name,"units":units,"first_is_entry":first,"edited":edited,
         "supplementary":supplementary});
     Ok(Turn {
+        radial: radial.then_some(dim),
         parameter: p,
         degrees,
         edited,

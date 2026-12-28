@@ -542,6 +542,12 @@ fn stdio() {
         "arrange_annotations",
         "dimension_fits",
         "geometric_tolerances",
+        "repair_projection",
+        "copy_feature",
+        "rebind_ifeature",
+        "ifeature_inputs",
+        "visual_trace",
+        "part_impact",
         "set_length",
         "sheet_metal",
         "bom",
@@ -1473,6 +1479,101 @@ fn native_feature_browser_and_recipe_paths() {
 }
 
 #[test]
+fn ifeature_limits_and_rebind_contracts() {
+    let mut c = Client::new();
+    let list = c.request("tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().unwrap();
+    for (name, required, optional) in [
+        (
+            "inventor_ifeature_inputs",
+            &["document_id", "path"][..],
+            &["row", "offset", "row_offset", "dimensions"][..],
+        ),
+        (
+            "inventor_rebind_ifeature",
+            &[
+                "document_id",
+                "geometry_version",
+                "feature",
+                "path",
+                "sha256",
+                "support",
+            ],
+            &[
+                "origin_mm",
+                "row",
+                "expected_member",
+                "fingerprint",
+                "commit",
+            ],
+        ),
+    ] {
+        let schema = &tools.iter().find(|t| t["name"] == name).unwrap()["inputSchema"];
+        assert_eq!(schema["additionalProperties"], false);
+        let fields = schema["required"].as_array().unwrap();
+        for k in required.iter().chain(optional) {
+            assert!(schema["properties"].get(k).is_some());
+            assert_eq!(fields.contains(&json!(k)), required.contains(k));
+        }
+    }
+    let args = json!({"document_id":"part","geometry_version":"v","feature":"Slot",
+        "path":"C:/demo/Slot.ide","sha256":"0".repeat(64),"support":{"kind":"plane","name":"XY"},"commit":true});
+    let rejected = c.request(
+        "tools/call",
+        json!({"name":"inventor_rebind_ifeature","arguments":args}),
+    );
+    assert_eq!(rejected["result"]["isError"], true);
+    assert!(rejected.to_string().contains("fingerprint"));
+}
+
+#[test]
+fn projection_copy_trace_and_impact_contracts() {
+    let mut c = Client::new();
+    let response = c.request("tools/list", json!({}));
+    let tools = response["result"]["tools"].as_array().unwrap();
+    let schema = |name: &str| &tools.iter().find(|t| t["name"] == name).unwrap()["inputSchema"];
+    for (name, required, optional) in [
+        (
+            "inventor_repair_projection",
+            &["assembly", "candidates"][..],
+            &["expected_edges", "export", "fingerprint"][..],
+        ),
+        (
+            "inventor_copy_feature",
+            &["document_id", "geometry_version", "feature", "change"],
+            &["fingerprint", "commit"],
+        ),
+        (
+            "inventor_visual_trace",
+            &["before", "after", "checkpoints"],
+            &["options", "max_error_px", "max_samples"],
+        ),
+        (
+            "inventor_part_impact",
+            &["document_id", "name", "group"],
+            &["consumed_inputs", "browser_paths"],
+        ),
+    ] {
+        let input = schema(name);
+        for field in required.iter().chain(optional) {
+            assert!(
+                input["properties"].get(field).is_some(),
+                "{name} missing {field}"
+            );
+            assert_eq!(
+                input["required"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|v| v == field),
+                required.contains(field),
+                "{name} {field}"
+            );
+        }
+        assert_eq!(input["additionalProperties"], false, "{name}");
+    }
+}
+#[test]
 fn schema_and_tool_contract() {
     let mut c = Client::new();
     let response = c.request("tools/list", json!({}));
@@ -2175,6 +2276,16 @@ fn every_edit_has_an_offline_contract() {
     let tools = result["result"]["tools"].as_array().unwrap();
     let mut count = 0;
     for t in tools {
+        // This standalone file exporter uses input for a mesh or STEP.
+        // It cannot run as a validate_model step.
+        if t["name"] == "inventor_mesh_heal" {
+            assert_eq!(t["annotations"]["readOnlyHint"], false);
+            assert_eq!(t["annotations"]["destructiveHint"], false);
+            assert!(t["inputSchema"]["properties"]["solidify"].is_object());
+            let options = &t["inputSchema"]["$defs"]["Solidify"]["properties"];
+            assert!(options["confirm_copy"].is_object());
+            continue;
+        }
         // A read-only analysis may also name its geometry source "input".
         // Only model edits participate in the validate_model step union.
         if t["inputSchema"]["properties"].get("input").is_none()
@@ -3424,8 +3535,10 @@ fn offline_views() {
         let info = reader.next_frame(&mut buf).unwrap();
         assert_eq!((info.width, info.height), (256, 256));
         assert!(
-            buf.chunks_exact(3)
-                .filter(|p| p != &[238, 243, 247])
+            buf.as_chunks::<3>()
+                .0
+                .iter()
+                .filter(|p| **p != [238, 243, 247])
                 .count()
                 > 24000
         );
@@ -8885,6 +8998,1076 @@ fn ipart_batch_validation() {
     assert_eq!(blocked["can_execute"], false);
     assert_ne!(preview["fingerprint"], blocked["fingerprint"]);
     assert_eq!(std::fs::read(dest).unwrap(), b"existing");
+}
+
+mod repair74 {
+    use super::*;
+
+    const MESH: &str = "mesh_repair";
+    const PARTITION: &str = "mesh_partition";
+    const SCAN: &str = "import_openings";
+    const REGIONS: &str = "import_patch_regions";
+    const STITCH: &str = "import_stitch_plan";
+    const EDIT: &str = "repair_import";
+    const EXPORT: &str = "repair_import_export";
+
+    fn schema<'a>(list: &'a Value, action: &str) -> &'a Value {
+        let name = format!("inventor_{action}");
+        let mut matches = list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["name"] == name);
+        let item = matches.next().unwrap_or_else(|| panic!("Missing {name}"));
+        assert!(matches.next().is_none(), "Duplicate {name}");
+        assert_eq!(
+            item["annotations"]["readOnlyHint"] == true,
+            matches!(action, MESH | PARTITION | SCAN | REGIONS | STITCH)
+        );
+        let schema = &item["inputSchema"];
+        assert_eq!(schema["additionalProperties"], false);
+        schema
+    }
+
+    #[test]
+    fn mesh_review_keeps_loop_confirmation_optional_and_typed() {
+        let list = Client::new().request("tools/list", json!({}));
+        let schema = schema(&list, MESH);
+        let fields = schema["properties"].as_object().unwrap();
+        let required = schema["required"].as_array().unwrap();
+        assert_eq!(fields.len(), 6);
+        assert_eq!(required.len(), 2);
+        for key in ["input", "max_perimeter_mm"] {
+            assert!(required.contains(&json!(key)));
+        }
+        assert_eq!(fields["input"]["$ref"], "#/$defs/MeshInput");
+        assert_eq!(fields["max_perimeter_mm"]["type"], "number");
+        for key in ["weld_mm", "planarity_mm"] {
+            assert_eq!(fields[key]["type"], json!(["number", "null"]));
+        }
+        assert_eq!(fields["fingerprint"]["type"], json!(["string", "null"]));
+        assert_eq!(fields["fill_loops"]["type"], json!(["array", "null"]));
+        assert_eq!(fields["fill_loops"]["items"]["type"], "integer");
+        let inputs = schema["$defs"]["MeshInput"]["oneOf"].as_array().unwrap();
+        assert_eq!(inputs.len(), 4);
+        for kind in ["triangles", "file", "part", "shape"] {
+            let variant = inputs
+                .iter()
+                .find(|v| v["properties"]["kind"]["const"] == kind)
+                .unwrap();
+            assert_eq!(variant["additionalProperties"], false);
+        }
+    }
+
+    #[test]
+    fn discovery_and_partition_use_read_only_schemas() {
+        let list = Client::new().request("tools/list", json!({}));
+        let scan = schema(&list, SCAN);
+        assert_eq!(schema(&list, REGIONS), scan);
+        assert_eq!(schema(&list, STITCH), scan);
+        assert_eq!(scan["required"], json!(["document_id"]));
+        assert_eq!(scan["properties"].as_object().unwrap().len(), 1);
+        assert_eq!(scan["properties"]["document_id"]["type"], "string");
+        // Only partition accepts shell ownership. Everything else, including
+        // all nested mesh inputs, stays identical to single-shell repair.
+        let single = schema(&list, MESH);
+        let split = schema(&list, PARTITION);
+        assert_eq!(split["$defs"], single["$defs"]);
+        assert_eq!(split["required"], single["required"]);
+        let fields = split["properties"].as_object().unwrap();
+        assert_eq!(fields.len(), 10);
+        for key in ["infer_regions", "infer_mixed_rims"] {
+            assert_eq!(fields[key]["type"], json!(["boolean", "null"]));
+            assert!(single["properties"].get(key).is_none());
+        }
+        for (key, value) in single["properties"].as_object().unwrap() {
+            assert_eq!(&fields[key], value);
+        }
+        assert_eq!(fields["nested_voids"]["type"], json!(["boolean", "null"]));
+        let group = &fields["region_faces"];
+        assert_eq!(group["type"], json!(["array", "null"]));
+        assert_eq!(group["items"]["type"], "array");
+        assert_eq!(group["items"]["items"]["type"], "integer");
+    }
+
+    #[test]
+    fn native_review_distinguishes_commit_from_guarded_export() {
+        let list = Client::new().request("tools/list", json!({}));
+        for action in [EDIT, EXPORT] {
+            let schema = schema(&list, action);
+            let fields = schema["properties"].as_object().unwrap();
+            let required = schema["required"].as_array().unwrap();
+            let export = action == EXPORT;
+            assert_eq!(fields.len(), if export { 4 } else { 5 });
+            assert_eq!(required.len(), if export { 4 } else { 3 });
+            for key in ["document_id", "repair", "expected_volume_mm3"] {
+                assert!(required.contains(&json!(key)));
+            }
+            assert_eq!(fields["document_id"]["type"], "string");
+            assert_eq!(fields["expected_volume_mm3"]["type"], "number");
+            assert_eq!(fields["repair"]["$ref"], "#/$defs/ImportRepairAction");
+            assert_eq!(required.contains(&json!("expected_identity")), export);
+            if export {
+                assert_eq!(fields["expected_identity"]["type"], "string");
+                assert!(!fields.contains_key("commit"));
+            } else {
+                assert_eq!(
+                    fields["expected_identity"]["type"],
+                    json!(["string", "null"])
+                );
+                assert_eq!(fields["commit"]["type"], "boolean");
+                assert_eq!(fields["commit"]["default"], false);
+            }
+            let actions = schema["$defs"]["ImportRepairAction"]["oneOf"]
+                .as_array()
+                .unwrap();
+            assert_eq!(actions.len(), 5);
+            for (kind, limit, count) in [
+                ("cap", "max_perimeter_mm", 2),
+                ("cap_openings", "max_perimeter_mm", 5),
+                ("cap_regions", "max_perimeter_mm", 5),
+                ("stitch_sheets", "max_perimeter_mm", 7),
+                ("heal_faces", "max_area_mm2", 3),
+            ] {
+                let change = actions
+                    .iter()
+                    .find(|v| v["properties"]["kind"]["const"] == kind)
+                    .unwrap();
+                assert_eq!(change["additionalProperties"], false);
+                let props = change["properties"].as_object().unwrap();
+                let required = change["required"].as_array().unwrap();
+                assert_eq!(props.len(), count);
+                assert_eq!(required.len(), props.len());
+                assert!(props.keys().all(|key| required.contains(&json!(key))));
+                assert_eq!(props[limit]["type"], "number");
+                if matches!(kind, "cap_regions" | "stitch_sheets") {
+                    assert_eq!(props["max_total_area_mm2"]["type"], "number");
+                    if kind == "stitch_sheets" {
+                        assert_eq!(props["expected_bases"]["type"], "integer");
+                        assert_eq!(props["expected_seams"]["type"], "integer");
+                        assert_eq!(props["plan_sha256"]["type"], "string");
+                    } else {
+                        assert_eq!(props["expected_openings"]["type"], "integer");
+                    }
+                    let loops = &props["patch_loops"];
+                    assert_eq!(loops["type"], "array");
+                    assert_eq!(loops["items"]["type"], "array");
+                    assert_eq!(loops["items"]["items"]["type"], "integer");
+                }
+                if kind == "cap_openings" {
+                    assert_eq!(props["max_total_area_mm2"]["type"], "number");
+                    assert_eq!(props["expected_openings"]["type"], "integer");
+                    assert_eq!(props["fill_openings"]["type"], "array");
+                    assert_eq!(props["fill_openings"]["items"]["type"], "integer");
+                }
+                if kind == "heal_faces" {
+                    assert_eq!(props["faces"]["type"], "array");
+                    assert_eq!(props["faces"]["items"]["type"], "integer");
+                }
+            }
+        }
+    }
+
+    // Exercise only deserialization failures. No valid document or COM call is needed.
+    fn reject(c: &mut Client, action: &str, bad: Value) {
+        let r = c.call(action, bad);
+        assert_eq!(r["result"]["isError"], true, "{action} {r}");
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("deserialize parameters"), "{action} {r}");
+    }
+
+    fn missing(c: &mut Client, action: &str, base: &Value) {
+        for key in base.as_object().unwrap().keys() {
+            let mut bad = base.clone();
+            bad.as_object_mut().unwrap().remove(key).unwrap();
+            reject(c, action, bad);
+        }
+    }
+
+    #[test]
+    fn mesh_rejects_untyped_rims_and_unknown_inputs() {
+        let mut c = Client::new();
+        let input = json!({"kind":"triangles","triangles_mm":[[[0,0,0],[1,0,0],[0,1,0]]]});
+        let base = json!({"input":input,"max_perimeter_mm":10.0});
+        for action in [MESH, PARTITION] {
+            missing(&mut c, action, &base);
+            for (key, value) in [
+                (
+                    "input",
+                    json!({"kind":"triangles","triangles_mm":[],"force":true}),
+                ),
+                (
+                    "input",
+                    json!({"kind":"part","source":{"document_id":"offline"},"body":"1"}),
+                ),
+                ("max_perimeter_mm", json!("10")),
+                ("planarity_mm", json!(true)),
+                ("weld_mm", json!([1])),
+                ("fill_loops", json!([1, "2"])),
+                ("fill_loops", json!([1.5])),
+                ("fingerprint", json!(12)),
+                ("commit", json!(true)),
+            ] {
+                let mut bad = base.clone();
+                bad[key] = value;
+                reject(&mut c, action, bad);
+            }
+        }
+    }
+
+    #[test]
+    fn discovery_rejects_missing_ids_and_edit_parameters() {
+        let mut c = Client::new();
+        for bad in [
+            json!({}),
+            json!({"document_id":true}),
+            json!({"document_id":null}),
+            json!({"document_id":"offline","fill_openings":[1]}),
+            json!({"document_id":"offline","commit":true}),
+            json!({"document_id":"offline","path":"replacement.ipt"}),
+        ] {
+            reject(&mut c, STITCH, bad.clone());
+            reject(&mut c, REGIONS, bad.clone());
+            reject(&mut c, SCAN, bad);
+        }
+    }
+
+    #[test]
+    fn stitch_sheets_requires_typed_plan_counts_loops_and_limits() {
+        let mut c = Client::new();
+        for action in [EDIT, EXPORT] {
+            let mut base = json!({
+                "document_id":"offline","expected_volume_mm3":1000.0,
+                "repair":{"kind":"stitch_sheets","expected_bases":4,"expected_seams":4,
+                    "plan_sha256":"b".repeat(64),"patch_loops":[[1],[2]],
+                    "max_perimeter_mm":40.0,"max_total_area_mm2":200.0}
+            });
+            if action == EXPORT {
+                base["expected_identity"] = json!("a".repeat(64));
+            }
+            for key in base["repair"].as_object().unwrap().keys() {
+                let mut bad = base.clone();
+                bad["repair"].as_object_mut().unwrap().remove(key).unwrap();
+                reject(&mut c, action, bad);
+            }
+            for (key, value) in [
+                ("expected_bases", json!("4")),
+                ("expected_seams", json!(4.5)),
+                ("plan_sha256", json!(123)),
+                ("patch_loops", json!([1, 2])),
+                ("patch_loops", json!([[1], ["2"]])),
+                ("patch_loops", json!([[1.5]])),
+                ("max_perimeter_mm", Value::Null),
+                ("max_total_area_mm2", json!("200")),
+                ("expected_openings", json!(2)),
+                ("join_tolerance_mm", json!(0.5)),
+            ] {
+                let mut bad = base.clone();
+                bad["repair"][key] = value;
+                reject(&mut c, action, bad);
+            }
+        }
+    }
+
+    #[test]
+    fn outer_and_inner_loops_have_strict_request_types() {
+        let mut c = Client::new();
+        for action in [EDIT, EXPORT] {
+            let mut base = json!({
+                "document_id":"offline","expected_volume_mm3":848.23,
+                "repair":{"kind":"cap_regions","expected_openings":2,
+                    "patch_loops":[[2,1]],"max_perimeter_mm":40.0,"max_total_area_mm2":85.0}
+            });
+            if action == EXPORT {
+                base["expected_identity"] = json!("a".repeat(64));
+            }
+            for key in base["repair"].as_object().unwrap().keys() {
+                let mut bad = base.clone();
+                bad["repair"].as_object_mut().unwrap().remove(key).unwrap();
+                reject(&mut c, action, bad);
+            }
+            for (key, value) in [
+                ("expected_openings", json!(2.0)),
+                ("patch_loops", json!([1, 2])),
+                ("patch_loops", json!([[1, "2"]])),
+                ("patch_loops", json!([[1.1, 2]])),
+                ("patch_loops", json!([[1], null])),
+                ("patch_loops", json!([{"outer":1,"hole_ids":[2]}])),
+                ("max_perimeter_mm", Value::Null),
+                ("max_total_area_mm2", json!("85")),
+                ("fill_openings", json!([1, 2])),
+                ("allow_overlap", json!(true)),
+            ] {
+                let mut bad = base.clone();
+                bad["repair"][key] = value;
+                reject(&mut c, action, bad);
+            }
+        }
+    }
+
+    #[test]
+    fn native_multi_cap_requires_typed_limits_and_opening_ids() {
+        let mut c = Client::new();
+        for action in [EDIT, EXPORT] {
+            let mut base = json!({
+                "document_id":"offline","expected_volume_mm3":1200.0,
+                "repair":{"kind":"cap_openings","expected_openings":2,
+                    "fill_openings":[1,2],"max_perimeter_mm":45.0,"max_total_area_mm2":241.0}
+            });
+            if action == EXPORT {
+                base["expected_identity"] = json!("a".repeat(64));
+            }
+            for key in base["repair"].as_object().unwrap().keys() {
+                let mut bad = base.clone();
+                bad["repair"].as_object_mut().unwrap().remove(key).unwrap();
+                reject(&mut c, action, bad);
+            }
+            for (key, value) in [
+                ("expected_openings", json!("2")),
+                ("expected_openings", json!(1.5)),
+                ("fill_openings", json!(1)),
+                ("fill_openings", json!([1, "2"])),
+                ("fill_openings", json!([1, 2.5])),
+                ("max_perimeter_mm", json!("45")),
+                ("max_total_area_mm2", Value::Null),
+                ("faces", json!([1])),
+                ("force", json!(true)),
+            ] {
+                let mut bad = base.clone();
+                bad["repair"][key] = value;
+                reject(&mut c, action, bad);
+            }
+        }
+    }
+
+    #[test]
+    fn native_rejects_incomplete_actions_and_output_overrides() {
+        let mut c = Client::new();
+        for action in [EDIT, EXPORT] {
+            let mut base = json!({
+                "document_id":"offline","expected_volume_mm3":1000.0,
+                "repair":{"kind":"cap","max_perimeter_mm":40.0}
+            });
+            if action == EXPORT {
+                base["expected_identity"] = json!("a".repeat(64));
+            }
+            missing(&mut c, action, &base);
+            for (key, value) in [
+                ("document_id", json!(1)),
+                ("expected_volume_mm3", json!("1000")),
+                ("expected_identity", json!(true)),
+                ("repair", json!({"kind":"cap"})),
+                (
+                    "repair",
+                    json!({"kind":"cap","max_perimeter_mm":40,"faces":[1]}),
+                ),
+                ("repair", json!({"kind":"heal_faces","faces":[1]})),
+                ("repair", json!({"kind":"heal_faces","max_area_mm2":20})),
+                (
+                    "repair",
+                    json!({"kind":"heal_faces","max_area_mm2":20,"faces":[1,2.5]}),
+                ),
+                (
+                    "repair",
+                    json!({"kind":"heal_faces","max_area_mm2":20,"faces":[1],"force":true}),
+                ),
+                ("path", json!("replacement.ipt")),
+                ("overwrite", json!(true)),
+                ("commit", json!("true")),
+            ] {
+                let mut bad = base.clone();
+                bad[key] = value;
+                reject(&mut c, action, bad);
+            }
+            if action == EXPORT {
+                for value in [true, false] {
+                    let mut bad = base.clone();
+                    bad["commit"] = json!(value);
+                    reject(&mut c, action, bad);
+                }
+                base["expected_identity"] = Value::Null;
+                reject(&mut c, action, base);
+            }
+        }
+    }
+}
+
+mod rebind73 {
+    use super::*;
+
+    const EXPORT: &str = "rebind_extrusion_export";
+    const COMMON: [&str; 5] = [
+        "document_id",
+        "geometry_version",
+        "feature",
+        "sketch",
+        "expected_volume_mm3",
+    ];
+
+    fn tool<'a>(list: &'a Value, action: &str) -> &'a Value {
+        let name = format!("inventor_{action}");
+        let mut matches = list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["name"] == name);
+        let item = matches.next().unwrap_or_else(|| panic!("Missing {name}"));
+        assert!(matches.next().is_none(), "Duplicate {name}");
+        item
+    }
+
+    #[test]
+    fn export_discloses_projected_profile_and_private_reopen() {
+        let list = Client::new().request("tools/list", json!({}));
+        let item = tool(&list, EXPORT);
+        let description = item["description"].as_str().unwrap().to_lowercase();
+        for term in ["extrusion", "profile", "project", "private", "reopen"] {
+            assert!(description.contains(term), "Missing {term}: {description}");
+        }
+        assert_ne!(item["annotations"]["readOnlyHint"], true);
+    }
+
+    #[test]
+    fn export_requires_review_while_preview_keeps_optional_commit() {
+        let list = Client::new().request("tools/list", json!({}));
+        for action in ["rebind_extrusion", EXPORT] {
+            let schema = &tool(&list, action)["inputSchema"];
+            let fields = schema["properties"].as_object().unwrap();
+            let required = schema["required"].as_array().unwrap();
+            let export = action == EXPORT;
+            assert_eq!(schema["additionalProperties"], false);
+            assert_eq!(fields.len(), if export { 6 } else { 7 });
+            assert_eq!(required.len(), if export { 6 } else { 5 });
+            for key in COMMON {
+                assert!(
+                    required.contains(&json!(key)),
+                    "{action} must require {key}"
+                );
+                let kind = match key {
+                    "expected_volume_mm3" => "number",
+                    _ => "string",
+                };
+                assert_eq!(fields[key]["type"], kind);
+            }
+            assert_eq!(required.contains(&json!("expected_identity")), export);
+            let identity = &fields["expected_identity"]["type"];
+            if export {
+                assert_eq!(identity, "string");
+                assert!(!fields.contains_key("commit"));
+            } else {
+                assert_eq!(identity, &json!(["string", "null"]));
+                assert_eq!(fields["commit"]["type"], "boolean");
+                assert_eq!(fields["commit"]["default"], false);
+            }
+        }
+    }
+
+    // Send only requests that fail deserialization, before the COM connection.
+    fn payload() -> Value {
+        json!({
+            "document_id":"offline","geometry_version":"version",
+            "feature":"Boss","sketch":"Contour","expected_volume_mm3":1500.0,
+            "expected_identity":"a".repeat(64)
+        })
+    }
+
+    fn reject(c: &mut Client, bad: Value) {
+        let r = c.call(EXPORT, bad);
+        assert_eq!(r["result"]["isError"], true, "{r}");
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("deserialize parameters"), "{r}");
+    }
+
+    #[test]
+    fn export_rejects_missing_inputs_and_commit_overrides() {
+        let mut c = Client::new();
+        for key in COMMON.into_iter().chain(["expected_identity"]) {
+            let mut bad = payload();
+            bad.as_object_mut().unwrap().remove(key).unwrap();
+            reject(&mut c, bad);
+        }
+        for value in [true, false] {
+            let mut bad = payload();
+            bad["commit"] = json!(value);
+            reject(&mut c, bad);
+        }
+    }
+
+    #[test]
+    fn export_rejects_type_coercion_and_unreviewed_output_paths() {
+        let mut c = Client::new();
+        for (key, value) in [
+            ("document_id", json!(1)),
+            ("geometry_version", json!(false)),
+            ("feature", json!(["Boss"])),
+            ("sketch", json!({"name":"Contour"})),
+            ("expected_volume_mm3", json!("1500")),
+            ("expected_identity", Value::Null),
+            ("expected_identity", json!(123)),
+            ("path", json!("replacement.ipt")),
+            ("overwrite", json!(true)),
+        ] {
+            let mut bad = payload();
+            bad[key] = value;
+            reject(&mut c, bad);
+        }
+    }
+}
+
+mod affine_bodies72 {
+    use super::*;
+
+    const ACTIONS: [&str; 3] = ["plan", "trial", "export"];
+    const VECTORS: [&str; 4] = ["center_mm", "axis", "x_direction", "factors"];
+
+    fn tool<'a>(list: &'a Value, action: &str) -> &'a Value {
+        let name = format!("inventor_affine_bodies_{action}");
+        let mut matches = list["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|t| t["name"] == name);
+        let result = matches.next().unwrap_or_else(|| panic!("Missing {name}"));
+        assert!(matches.next().is_none(), "Duplicate {name}");
+        result
+    }
+
+    #[test]
+    fn startup_identifies_scope_and_write_behavior() {
+        let list = Client::new().request("tools/list", json!({}));
+        for (action, terms) in [
+            ("plan", ["scaling", "shear", "fixed point"]),
+            ("trial", ["reopen", "discard", "step translator"]),
+            ("export", ["independent", "new ipt", "external links"]),
+        ] {
+            let item = tool(&list, action);
+            let description = item["description"].as_str().unwrap().to_lowercase();
+            for term in terms {
+                assert!(
+                    description.contains(term),
+                    "{action} lacks {term}: {description}"
+                );
+            }
+            let annotations = &item["annotations"];
+            assert_eq!(annotations["readOnlyHint"] == true, action != "export");
+            assert_eq!(annotations["destructiveHint"] == true, action == "export");
+        }
+    }
+
+    #[test]
+    fn shared_map_schema_requires_three_coordinates_and_reviewed_writes() {
+        let list = Client::new().request("tools/list", json!({}));
+        for action in ACTIONS {
+            let schema = &tool(&list, action)["inputSchema"];
+            let fields = schema["properties"].as_object().unwrap();
+            let required = schema["required"].as_array().unwrap();
+            let reviewed = action != "plan";
+            assert_eq!(schema["additionalProperties"], false);
+            assert_eq!(fields.len(), if reviewed { 4 } else { 3 });
+            assert_eq!(required.len(), fields.len());
+            assert!(fields.keys().all(|key| required.contains(&json!(key))));
+            assert_eq!(fields["document_id"]["type"], "string");
+            assert_eq!(fields["bodies"]["type"], "array");
+            assert_eq!(fields["bodies"]["items"]["type"], "integer");
+            assert_eq!(fields["transform"]["$ref"], "#/$defs/AffineMap");
+            assert_eq!(fields.contains_key("fingerprint"), reviewed);
+            if reviewed {
+                assert_eq!(fields["fingerprint"]["type"], "string");
+            }
+            let map = &schema["$defs"]["AffineMap"];
+            let vectors = map["properties"].as_object().unwrap();
+            let required = map["required"].as_array().unwrap();
+            assert_eq!(map["additionalProperties"], false);
+            assert_eq!(vectors.len(), VECTORS.len() + 1);
+            assert_eq!(required.len(), VECTORS.len());
+            for key in VECTORS.into_iter().chain(["shear"]) {
+                let field = &vectors[key];
+                assert_eq!(required.contains(&json!(key)), key != "shear");
+                if key == "shear" {
+                    assert_eq!(field["type"], json!(["array", "null"]));
+                } else {
+                    assert_eq!(field["type"], "array");
+                }
+                assert_eq!(field["minItems"], 3);
+                assert_eq!(field["maxItems"], 3);
+                assert_eq!(field["items"]["type"], "number");
+            }
+        }
+    }
+
+    // Only send malformed requests. Semantic checks on well-typed inputs
+    // belong to unit tests and the separate Inventor desktop acceptance run.
+    fn payload(action: &str) -> Value {
+        let mut p = json!({
+            "document_id":"offline","bodies":[2,1],
+            "transform":{"center_mm":[-3.25,14,9],"axis":[2,3,-4],
+                "x_direction":[1,0,0],"factors":[0.65,1.35,1.7]}
+        });
+        if action != "plan" {
+            p["fingerprint"] = json!("a".repeat(64));
+        }
+        p
+    }
+    fn reject(c: &mut Client, action: &str, bad: Value) {
+        let r = c.call(&format!("affine_bodies_{action}"), bad);
+        assert_eq!(r["result"]["isError"], true, "{action} {r}");
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("deserialize parameters"), "{action} {r}");
+    }
+
+    #[test]
+    fn rejects_missing_fields_and_untyped_selections_before_dispatch() {
+        let mut c = Client::new();
+        for action in ACTIONS {
+            let base = payload(action);
+            for key in base.as_object().unwrap().keys() {
+                let mut bad = base.clone();
+                bad.as_object_mut().unwrap().remove(key);
+                reject(&mut c, action, bad);
+            }
+            for (key, value) in [
+                ("bodies", json!(2)),
+                ("bodies", json!([1, "2"])),
+                ("bodies", json!([1, 2.5])),
+                ("bodies", json!([2147483648_i64])),
+                ("document_id", json!(true)),
+                (
+                    "fingerprint",
+                    if action == "plan" {
+                        json!("a".repeat(64))
+                    } else {
+                        json!(42)
+                    },
+                ),
+                ("overwrite", json!(true)),
+            ] {
+                let mut bad = base.clone();
+                bad[key] = value;
+                reject(&mut c, action, bad);
+            }
+        }
+    }
+
+    #[test]
+    fn rejects_incomplete_or_ambiguous_local_maps_before_dispatch() {
+        let mut c = Client::new();
+        for action in ACTIONS {
+            let base = payload(action);
+            for key in VECTORS {
+                let mut bad = base.clone();
+                bad["transform"].as_object_mut().unwrap().remove(key);
+                reject(&mut c, action, bad);
+            }
+            for key in VECTORS.into_iter().chain(["shear"]) {
+                for value in [json!([1, 2]), json!([1, 2, 3, 4]), json!([1, "2", 3])] {
+                    let mut bad = base.clone();
+                    bad["transform"][key] = value;
+                    reject(&mut c, action, bad);
+                }
+            }
+            let mut ambiguous = base;
+            ambiguous["transform"]["matrix"] = json!([[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
+            reject(&mut c, action, ambiguous);
+        }
+    }
+}
+
+mod ipart_multi_batch {
+    use super::*;
+    use std::{fs, path::Path};
+
+    const PLAN: &str = "ipart_multi_batch_plan";
+    const CREATE: &str = "ipart_multi_batch_create";
+
+    fn standard(dir: &Path, factory: &str, row: usize) -> Value {
+        let member = format!("{factory}{row}");
+        json!({
+            "snapshot": {
+                "factory_file":dir.join(format!("{factory}.ipt")),
+                "sha256":file_digest(factory.as_bytes()),"index":row,
+                "member":member,"part_name":member,"custom_factory":false,
+                "cache_dir":dir.join(format!("{factory}-cache")),
+                "cells":[{"heading":"Part","value":member,"custom":false,"valid":true}]
+            },
+            "request_id":format!("order-{factory}-{row}")
+        })
+    }
+
+    fn interleaved(dir: &Path) -> Value {
+        let mut pin = standard(dir, "Pin", 1);
+        pin["snapshot"]["custom_factory"] = json!(true);
+        pin["snapshot"]["cache_dir"] = Value::Null;
+        pin["snapshot"]["cells"] = json!([
+            {"heading":"Length","value":"10 mm","custom":true,"valid":true},
+            {"heading":"Width","value":"3 mm","custom":true,"valid":true}
+        ]);
+        pin["name"] = json!("Short");
+        // Two different members from the exact same custom factory row.
+        let mut long = pin.clone();
+        long["request_id"] = json!("order-Pin-long");
+        long["name"] = json!("Long");
+        long["overrides"] = json!([{"column":2,"value":"4 mm"},{"column":1,"value":"25 mm"}]);
+        json!({"reviews":[standard(dir, "Rotor", 1),pin,standard(dir, "Rotor", 2),long]})
+    }
+
+    #[test]
+    fn schema_separates_preview_and_creation() {
+        let mut c = Client::new();
+        let list = c.request("tools/list", json!({}));
+        let tools = list["result"]["tools"].as_array().unwrap();
+        for (name, create) in [(PLAN, false), (CREATE, true)] {
+            let full = format!("inventor_{name}");
+            let t = tools.iter().find(|t| t["name"] == full).unwrap();
+            assert_eq!(t["annotations"]["readOnlyHint"] == true, !create);
+            assert_eq!(t["annotations"]["destructiveHint"] == true, create);
+            let schema = &t["inputSchema"];
+            assert_eq!(schema["additionalProperties"], false);
+            let properties = schema["properties"].as_object().unwrap();
+            let required = schema["required"].as_array().unwrap();
+            assert_eq!(properties.len(), if create { 2 } else { 1 });
+            assert_eq!(required.len(), properties.len());
+            assert!(required.contains(&json!("reviews")));
+            assert_eq!(required.contains(&json!("fingerprint")), create);
+            assert_eq!(properties["reviews"]["type"], "array");
+            assert_eq!(properties["reviews"]["minItems"], 2);
+            assert_eq!(properties["reviews"]["maxItems"], 16);
+            assert_eq!(
+                properties["reviews"]["items"]["$ref"],
+                "#/$defs/IPartReview"
+            );
+            assert_eq!(
+                schema["$defs"]["IPartReview"]["additionalProperties"],
+                false
+            );
+            if create {
+                assert_eq!(properties["fingerprint"]["type"], "string");
+            }
+        }
+        // Neither invalid payload can invoke a native writer.
+        let tmp = tempfile::tempdir().unwrap();
+        let mut args = interleaved(tmp.path());
+        let missing = c.call(CREATE, args.clone());
+        assert!(missing["error"].is_object() || missing["result"]["isError"] == true);
+        args["fingerprint"] = json!("0".repeat(64));
+        let extra = c.call(PLAN, args);
+        assert!(extra["error"].is_object() || extra["result"]["isError"] == true);
+    }
+
+    #[test]
+    fn preserves_review_order_and_groups_rows_per_factory() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let mut c = Client::with_keys(Some(dir));
+        let mut req = interleaved(dir);
+        let p = c.ok(PLAN, req.clone());
+        assert_eq!(p, c.ok(PLAN, req.clone()));
+        assert_eq!(p["factory_count"], 2);
+        assert_eq!(p["factories"].as_array().unwrap().len(), 2);
+        assert_eq!(p["factories"][0]["items"], json!([1, 3]));
+        assert_eq!(p["factories"][1]["items"], json!([2, 4]));
+        assert_eq!(p["ready"], 4);
+        assert_eq!(p["verified"], 0);
+        assert_eq!(p["blocked"], 0);
+        assert_eq!(p["can_execute"], true);
+        assert_eq!(p["members"].as_array().unwrap().len(), 4);
+        for (i, review) in req["reviews"].as_array().unwrap().iter().enumerate() {
+            let member = &p["members"][i];
+            let snapshot = &review["snapshot"];
+            let factory = &p["factories"][i % 2];
+            for field in ["factory_file", "sha256", "custom_factory", "cache_dir"] {
+                assert_eq!(factory[field], snapshot[field], "{field}");
+            }
+            assert_eq!(member["item"], i + 1);
+            assert_eq!(member["factory_file"], snapshot["factory_file"]);
+            assert_eq!(member["row"], snapshot["index"]);
+            assert_eq!(member["member"], snapshot["member"]);
+            assert_eq!(member["request_id"], review["request_id"]);
+            assert_eq!(member["state"], "ready");
+            let single = c.ok("ipart_plan", review.clone());
+            for field in [
+                "path",
+                "fingerprint",
+                "custom_factory",
+                "ordered_custom_values",
+                "native_defaults",
+            ] {
+                assert_eq!(member[field], single[field], "{field}");
+            }
+        }
+        assert_eq!(p["members"][1]["native_defaults"], true);
+        assert_eq!(
+            p["members"][3]["ordered_custom_values"],
+            json!(["25 mm", "4 mm"])
+        );
+        // Both factories keep their own original row order. Only the interleaving changes.
+        req["reviews"].as_array_mut().unwrap().swap(1, 2);
+        let regrouped = c.ok(PLAN, req);
+        assert_eq!(regrouped["factories"][0]["items"], json!([1, 2]));
+        assert_ne!(p["fingerprint"], regrouped["fingerprint"]);
+        assert!(fs::read_dir(dir).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn checks_batch_size_and_conflicts_across_factories() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let mut c = Client::with_keys(Some(dir));
+        let req = interleaved(dir);
+        let rows = (0..17)
+            .map(|i| standard(dir, ["Rotor", "Pin"][i % 2], i / 2 + 1))
+            .collect::<Vec<_>>();
+        for n in [2, 16] {
+            let p = c.ok(PLAN, json!({"reviews":&rows[..n]}));
+            assert_eq!(p["ready"], n);
+        }
+        let mut reject = |args: Value, case: &str| {
+            let r = c.call(PLAN, args);
+            assert_eq!(r["result"]["isError"], true, "{case}: {r}");
+        };
+        for n in [0, 1, 17] {
+            reject(json!({"reviews":&rows[..n]}), "batch size");
+        }
+        reject(json!({"reviews":[rows[0],rows[2]]}), "single factory");
+        for (ptr, value) in [
+            ("/2/snapshot/sha256", json!("a".repeat(64))),
+            ("/2/snapshot/cache_dir", json!(dir.join("Other"))),
+            ("/2/snapshot/factory_file", json!(dir.join("ROTOR.IPT"))),
+            ("/2/snapshot/index", json!(1)),
+            ("/3/snapshot/cells/0/value", json!("11 mm")),
+            ("/3/overrides/1/value", json!("=A1")),
+            ("/3/snapshot/cells/0/valid", json!(false)),
+            ("/1/request_id", json!("order-Rotor-1")),
+            ("/1/request_id", json!("ORDER-ROTOR-1")),
+        ] {
+            let mut bad = req.clone();
+            *bad["reviews"].pointer_mut(ptr).unwrap() = value;
+            reject(bad, ptr);
+        }
+        // Distinct factories may share a cache but never the same destination.
+        for (cache, name) in [("Rotor-cache", "Rotor1"), ("ROTOR-CACHE", "rotor1.IPT")] {
+            let mut other = rows[1].clone();
+            other["snapshot"]["cache_dir"] = json!(dir.join(cache));
+            other["snapshot"]["part_name"] = json!(name);
+            reject(json!({"reviews":[rows[0],other]}), "duplicate destination");
+        }
+        // An earlier output must not replace a later input, or vice versa.
+        let mut conflict = rows[0].clone();
+        conflict["snapshot"]["cache_dir"] = json!(dir);
+        conflict["snapshot"]["part_name"] = json!("PIN.ipt");
+        reject(json!({"reviews":[conflict,rows[1]]}), "later factory");
+        reject(json!({"reviews":[rows[1],conflict]}), "earlier factory");
+        assert!(fs::read_dir(dir).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn detects_stale_outputs_and_receipts_without_writing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let mut c = Client::with_keys(Some(dir));
+        let req = interleaved(dir);
+        let mut plan = || c.ok(PLAN, req.clone());
+        let fresh = plan();
+        let review = &req["reviews"][2];
+        let token = fresh["members"][2]["fingerprint"].as_str().unwrap();
+        let output = dir.join("Rotor-cache").join("Rotor2.ipt");
+        assert_eq!(fresh["members"][2]["path"], json!(output));
+        fs::create_dir(output.parent().unwrap()).unwrap();
+        let lock = output.with_extension("ipt.mcp-lock");
+        fs::write(&lock, b"reserved").unwrap();
+        let reserved = plan();
+        assert_eq!(reserved["members"][2]["state"], "blocked");
+        assert_eq!(fs::read(&lock).unwrap(), b"reserved");
+        fs::remove_file(lock).unwrap();
+        let bytes = b"synthetic iPart member";
+        fs::write(&output, bytes).unwrap();
+        let blocked = plan();
+        assert_eq!(blocked["blocked"], 1);
+        assert_eq!(blocked["can_execute"], false);
+        assert_ne!(blocked["fingerprint"], fresh["fingerprint"]);
+        let id = review["request_id"].as_str().unwrap();
+        let job = dir
+            .join("ipart")
+            .join(format!("play-{}", file_digest(id.as_bytes())));
+        fs::create_dir_all(&job).unwrap();
+        let key = job.join("fingerprint");
+        fs::write(&key, token).unwrap();
+        assert_eq!(plan()["members"][2]["state"], "blocked");
+        let receipt = job.join("completed.json");
+        let record = json!({"cached":false, "directory":job, "output":{
+            "path":output,"sha256":file_digest(bytes),"health":11778,"linked":true,
+            "factory_file":review["snapshot"]["factory_file"],"row":2,"member":"Rotor2","custom":false,
+            "custom_input":[]
+        }});
+        let encoded = serde_json::to_vec(&record).unwrap();
+        fs::write(&receipt, &encoded).unwrap();
+        let resume = plan();
+        assert_eq!(resume["ready"], 3);
+        assert_eq!(resume["verified"], 1);
+        assert_eq!(resume["blocked"], 0);
+        assert_eq!(resume["can_execute"], true);
+        assert_eq!(resume["members"][2]["state"], "verified");
+        assert_eq!(resume["members"][2]["sha256"], file_digest(bytes));
+        assert_ne!(resume["fingerprint"], fresh["fingerprint"]);
+        fs::write(&key, "0".repeat(64)).unwrap();
+        assert_eq!(plan()["members"][2]["state"], "blocked");
+        fs::write(&key, token).unwrap();
+        // The correct job token and output hash alone cannot prove ownership.
+        for (field, foreign) in [
+            ("factory_file", json!(dir.join("Pin.ipt"))),
+            ("row", json!(1)),
+            ("member", json!("Pin1")),
+            ("custom", json!(true)),
+            ("custom_input", json!(["25 mm", "4 mm"])),
+        ] {
+            let mut wrong = record.clone();
+            wrong["output"][field] = foreign;
+            fs::write(&receipt, serde_json::to_vec(&wrong).unwrap()).unwrap();
+            let invalid = plan();
+            assert_eq!(invalid["members"][2]["state"], "blocked", "{field}");
+            assert_eq!(invalid["can_execute"], false, "{field}");
+            assert_ne!(invalid["fingerprint"], resume["fingerprint"]);
+        }
+        fs::write(&receipt, &encoded).unwrap();
+        assert_eq!(plan(), resume);
+        fs::write(&output, b"changed").unwrap();
+        let stale = plan();
+        assert_eq!(stale["members"][2]["state"], "blocked");
+        assert_eq!(stale["can_execute"], false);
+        assert_ne!(stale["fingerprint"], resume["fingerprint"]);
+        assert_eq!(fs::read(&output).unwrap(), b"changed");
+        assert_eq!(fs::read(&receipt).unwrap(), encoded);
+        assert!(!dir.join("Rotor-cache/Rotor1.ipt").exists());
+    }
+}
+
+#[test]
+fn ipart_routes_schema_keeps_inspection_trial_and_export_distinct() {
+    let mut c = Client::new();
+    let list = c.request("tools/list", json!({}));
+    let tools = list["result"]["tools"].as_array().unwrap();
+    for action in ["audit", "plan", "trial", "export"] {
+        let name = format!("inventor_ipart_routes_{action}");
+        let tool = tools
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap_or_else(|| panic!("Missing {name}"));
+        assert_eq!(
+            tool["annotations"]["readOnlyHint"] == true,
+            action != "export",
+            "{name}"
+        );
+        assert_eq!(
+            tool["annotations"]["destructiveHint"] == true,
+            action == "export",
+            "{name}"
+        );
+        let schema = &tool["inputSchema"];
+        assert_eq!(schema["type"], "object");
+        assert_eq!(schema["additionalProperties"], false);
+        let fields = schema["properties"].as_object().unwrap();
+        let required = schema["required"].as_array().unwrap();
+        let mut expected = vec![("document_id", "string")];
+        if action != "audit" {
+            expected.push(("changes", "array"));
+        }
+        if matches!(action, "trial" | "export") {
+            expected.push(("fingerprint", "string"));
+        }
+        assert_eq!(fields.len(), expected.len(), "{name}");
+        assert_eq!(required.len(), expected.len(), "{name}");
+        for (field, ty) in expected {
+            assert!(required.contains(&json!(field)), "{name} {field}");
+            assert_eq!(fields[field]["type"], ty, "{name} {field}");
+        }
+        if action == "audit" {
+            continue;
+        }
+        assert_eq!(fields["changes"]["items"]["$ref"], "#/$defs/IPartRoute");
+        let change = &schema["$defs"]["IPartRoute"];
+        assert_eq!(change["type"], "object");
+        assert_eq!(change["additionalProperties"], false);
+        let required = change["required"].as_array().unwrap();
+        assert_eq!(required.len(), 2);
+        assert!(required.contains(&json!("path")) && required.contains(&json!("row")));
+        let props = change["properties"].as_object().unwrap();
+        assert_eq!(props.len(), 6);
+        assert_eq!(props["path"]["type"], "array");
+        assert_eq!(props["path"]["items"]["type"], "string");
+        assert_eq!(props["row"]["type"], "integer");
+        assert_eq!(props["all_instances"]["type"], "boolean");
+        assert_eq!(props["all_instances"]["default"], false);
+        for field in ["member_file", "factory_file", "expected_part_number"] {
+            let types = props[field]["type"].as_array().unwrap();
+            assert_eq!(types.len(), 2);
+            assert!(
+                types.contains(&json!("string")) && types.contains(&json!("null")),
+                "{name} {field}"
+            );
+        }
+    }
+}
+
+#[test]
+fn ipart_routes_reject_malformed_requests_before_connecting() {
+    let mut c = Client::new();
+    // Exercise deserialization only. Never submit a well-formed route to a live handler.
+    for action in ["audit", "plan", "trial", "export"] {
+        let name = format!("ipart_routes_{action}");
+        let mut reject = |args: Value| {
+            let reply = c.call(&name, args);
+            assert_eq!(reply["result"]["isError"], true, "{name} {reply}");
+            let text = reply["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains("deserialize parameters"), "{name} {reply}");
+        };
+        let route = json!({"path":["Branch:1","Plate:2"],"row":2});
+        let mut base = json!({"document_id":"offline"});
+        if action != "audit" {
+            base["changes"] = json!([route]);
+        }
+        if matches!(action, "trial" | "export") {
+            base["fingerprint"] = json!("a".repeat(64));
+        }
+        for key in base.as_object().unwrap().keys() {
+            let mut missing = base.clone();
+            missing.as_object_mut().unwrap().remove(key);
+            reject(missing);
+            let mut wrong = base.clone();
+            wrong[key] = Value::Null;
+            reject(wrong);
+        }
+        let mut extra = base.clone();
+        extra["commit"] = json!(true);
+        reject(extra);
+        if action == "audit" {
+            base["changes"] = json!([route]);
+            reject(base);
+            continue;
+        }
+        if action == "plan" {
+            let mut signed = base.clone();
+            signed["fingerprint"] = json!("b".repeat(64));
+            reject(signed);
+        }
+        for key in ["path", "row"] {
+            let mut missing = base.clone();
+            missing["changes"][0].as_object_mut().unwrap().remove(key);
+            reject(missing);
+        }
+        for (field, value) in [
+            ("path", json!("Branch:1/Plate:2")),
+            ("path", json!(["Branch:1", 2])),
+            ("row", json!(1.5)),
+            ("member_file", json!({"path":"Plate.ipt"})),
+            ("factory_file", json!(false)),
+            ("all_instances", json!("true")),
+            ("expected_part_number", json!(17)),
+            ("replace_all", json!(true)),
+        ] {
+            let mut bad = base.clone();
+            bad["changes"][0][field] = value;
+            reject(bad);
+        }
+    }
 }
 
 #[test]
@@ -15155,7 +16338,7 @@ fn ipt_previews_keep_commit_separate_and_reject_ambiguous_inputs() {
         ("watch_rule_fillet", false),
         ("rule_watch_status", true),
         ("stop_rule_watch", false),
-        ("mesh_heal", true),
+        ("mesh_heal", false),
         ("control_frame", false),
         ("import_frame", true),
         ("fillet_envelope", true),

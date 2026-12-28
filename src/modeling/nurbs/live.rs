@@ -1,6 +1,22 @@
 //! Transactional edits of existing fixed sketch splines. Always resolve
 //! the selected entity again, check its source and verify the native result.
 use super::*;
+mod bounded;
+
+pub(in crate::modeling) fn mounted_span(entity: &Value, tolerance: f64) -> Result<(Value, f64)> {
+    let mut def = entity.clone();
+    def.as_object_mut()
+        .context("Expected a profile span")?
+        .remove("kind");
+    let input: Nurbs = serde_json::from_value(def)?;
+    let target = input.expand()?;
+    let Some(plan) = bounded::plan(&target, Some(tolerance))? else {
+        return Ok((entity.clone(), 0.));
+    };
+    let mut mapped = plan.native.definition()["planar"].take();
+    mapped["kind"] = json!("nurbs");
+    Ok((mapped, plan.bound))
+}
 
 request!(ReadNurbs {
     document_id: String,
@@ -17,7 +33,9 @@ request!(NurbsEdit{
     /// Required for a curve not created earlier in this recipe.
     fingerprint:Option<String>,
     /// Allow relocation of unshared, unconstrained endpoint points. Defaults to false.
-    move_endpoints:Option<bool>
+    move_endpoints:Option<bool>,
+    /// Opt in for this edit only. For nonuniform weights on an open clamped curve, store the exact rational target in AttributeSets and write a bounded polynomial cubic to the original fixed spline. 0.00001 to 100 mm. Omit to require native geometry. Uniform weights clear any saved target.
+    rational_tolerance_mm:Option<f64>
 });
 
 pub(super) fn fixed(c: &Obj, sketch: &str, spatial: bool, index: i32) -> Result<(Obj, Obj)> {
@@ -46,6 +64,7 @@ pub(super) fn snapshot(x: &Ctx<'_>, s: &Obj, f: &Obj, spatial: bool, index: i32)
         "pole_count":poles,"knot_count":knots,"rational":rational,"native_periodic":periodic,"closed":closed,
         "construction":f.flag("Construction")?,"reference":reference,"defined_by_edge":edge,
         "length_mm":f.number("Length")?*10.,"source":native,"reference_hash":references::hash(&f.read_key(0)?)});
+    bounded::restore(f, &mut state)?;
     let fingerprint = references::hash(&serde_json::to_vec(&state)?);
     state["fingerprint"] = json!(fingerprint);
     Ok(state)
@@ -61,7 +80,12 @@ pub fn inspect_nurbs(a: &Obj, p: ReadNurbs) -> Result<Value> {
     let x = Ctx { a, d: &d, c: &c };
     let (s, f) = fixed(&c, &p.sketch, p.spatial, p.index)?;
     let mut state = snapshot(&x, &s, &f, p.spatial, p.index)?;
-    let src = serde_json::from_value::<NurbsSource>(state["source"].clone())?;
+    let raw = if state["native_source"].is_object() {
+        &state["native_source"]
+    } else {
+        &state["source"]
+    };
+    let src = serde_json::from_value::<NurbsSource>(raw.clone())?;
     let g = f.obj("Geometry")?;
     let audit = match src {
         NurbsSource::Planar(n) => n.verify(&g),
@@ -129,7 +153,8 @@ impl NurbsEdit {
                 (
                     source.definition(),
                     changed.definition(),
-                    changed.poles.len(),
+                    bounded::plan(&changed, self.rational_tolerance_mm)?
+                        .map_or(changed.count(), |p| p.native.count().max(changed.count())),
                 )
             }
             NurbsSource::Spatial(n) => {
@@ -138,7 +163,8 @@ impl NurbsEdit {
                 (
                     source.definition(),
                     changed.definition(),
-                    changed.poles.len(),
+                    bounded::plan(&changed, self.rational_tolerance_mm)?
+                        .map_or(changed.count(), |p| p.native.count().max(changed.count())),
                 )
             }
         };
@@ -190,7 +216,13 @@ impl NurbsEdit {
                 "Selected fixed spline is not natively periodic"
             );
         }
-        target.replace(x, source, next, self.fingerprint.as_deref())
+        target.replace_mode(
+            x,
+            source,
+            next,
+            self.fingerprint.as_deref(),
+            self.rational_tolerance_mm,
+        )
     }
 }
 impl ReadNurbs {
@@ -200,6 +232,16 @@ impl ReadNurbs {
         source: Curve<N>,
         next: Curve<N>,
         fingerprint: Option<&str>,
+    ) -> Result<Value> {
+        self.replace_mode(x, source, next, fingerprint, None)
+    }
+    fn replace_mode<const N: usize>(
+        &self,
+        x: &Ctx<'_>,
+        source: Curve<N>,
+        requested: Curve<N>,
+        fingerprint: Option<&str>,
+        tolerance: Option<f64>,
     ) -> Result<Value> {
         let spatial = N == 3;
         let (s, f) = fixed(x.c, &self.sketch, spatial, self.index)?;
@@ -214,15 +256,18 @@ impl ReadNurbs {
             before["reference"] == false && before["defined_by_edge"] == false,
             "Cannot edit projected, referenced or edge-defined splines"
         );
+        let prior = bounded::original(&source, &before)?;
+        let fitted = bounded::plan(&requested, tolerance)?;
+        let next = fitted.as_ref().map_or(&requested, |p| &p.native);
         let tg = x.a.obj("TransientGeometry")?;
         let native = before["native_periodic"] == true;
         let proposed = next.create_checked(&tg, native)?;
         let original = f.obj("Geometry")?;
         let fractions = [0., 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.];
-        source
+        prior
             .audit(&original, &fractions, false)
             .context("Expected source does not match the current spline")?;
-        verify_data(&source.create_checked(&tg, native)?, &original, spatial)?;
+        verify_data(&prior.create_checked(&tg, native)?, &original, spatial)?;
         next.verify_checked(&proposed, native, &fractions, false)?;
         let mut args = vec![proposed.as_arg()];
         let mut endpoints: Vec<(&str, Obj)> = vec![];
@@ -273,7 +318,55 @@ impl ReadNurbs {
             args.push(point.as_arg());
             endpoints.push((*key, point));
         }
-        f.call("Edit", args)?;
+        // Fixed spline Edit can drop a rational basis. For a weight-only
+        // change with unchanged endpoints, use the writable 3D Geometry
+        // property or a shape-preserving intermediate basis in 2D. The
+        // exact original parameterization must pass readback below.
+        let rational = next.weights.iter().any(|w| *w != next.weights[0]);
+        let use_weight_path = rational
+            && !native
+            && !next.periodic
+            && source.poles == next.poles
+            && source.knots == next.knots
+            && source.weights != next.weights
+            && endpoints.len() == 2;
+        let mut method = if fitted.is_some() {
+            "bounded_cubic"
+        } else {
+            "edit"
+        };
+        if use_weight_path && spatial {
+            f.set_ref("Geometry", &proposed)?;
+            method = "geometry";
+        } else {
+            if use_weight_path && next.count() < 256 {
+                let (lo, hi) = next.domain();
+                let spans = next.knots.windows(2).filter(|a| a[0] >= lo && a[1] <= hi);
+                let span = spans
+                    .max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0])))
+                    .context("No splittable knot span")?;
+                let extra = next.inserted(span[0] + (span[1] - span[0]) * 0.5)?;
+                let transient = extra.create_checked(&tg, false)?;
+                extra.verify_checked(&transient, false, &fractions, false)?;
+                f.call(
+                    "Edit",
+                    vec![
+                        transient.as_arg(),
+                        endpoints[0].1.as_arg(),
+                        endpoints[1].1.as_arg(),
+                    ],
+                )?;
+                s.call("Solve", vec![])?;
+                for (name, pt) in &endpoints {
+                    ensure!(
+                        pt.same(&f.obj(name)?)?,
+                        "Endpoint binding changed during rational refinement"
+                    );
+                }
+                method = "refine_and_edit";
+            }
+            f.call("Edit", args)?;
+        }
         s.call("Solve", vec![])?;
         ensure!(
             bool::try_from(&x.d.call("Update2", vec![false.into()])?)?
@@ -294,7 +387,13 @@ impl ReadNurbs {
         let g = edited.obj("Geometry")?;
         let audit = next.verify_checked(&g, native, &fractions, false)?;
         verify_data(&proposed, &g, spatial)?;
+        bounded::store(&edited, &requested, fitted.as_ref(), &before)?;
         let after = snapshot(x, &current, &edited, spatial, self.index)?;
+        ensure!(
+            after["native_source"].is_object() == fitted.is_some()
+                && (fitted.is_none() || after["source"] == requested.definition()),
+            "Rational record did not round trip"
+        );
         ensure!(
             after["closed"] == before["closed"]
                 && after["construction"] == before["construction"]
@@ -304,7 +403,7 @@ impl ReadNurbs {
         );
         Ok(
             json!({"sketch":self.sketch,"index":self.index,"spatial":spatial,
-          "before_length_mm":before["length_mm"],"after":after,"audit":audit,"change":source.compare(&next)?,"result":next.definition()}),
+          "basis_write":method,"before_length_mm":before["length_mm"],"after":after,"audit":audit,"change":source.compare(&requested)?,"result":requested.definition()}),
         )
     }
 }

@@ -1,5 +1,5 @@
 //! Branch and bound over directed-rounded surface cells. The lower bound
-//! always includes unresolved and clipped-outside-trim cells. Only validated
+//! includes all cells unless proven wholly outside the trim. Only validated
 //! on-face witnesses can tighten the other side of an enclosure.
 use super::{
     P2, P3, Value,
@@ -7,6 +7,7 @@ use super::{
     interval,
     interval::{I, V3},
     json,
+    radial::{Boundary, Support},
 };
 use std::{cmp::Ordering, collections::BinaryHeap, rc::Rc};
 
@@ -16,6 +17,7 @@ pub(super) struct Patch {
     pub cell: Rc<Cell>,
     jet: Rc<Jet>,
     sign: f64,
+    radial: Option<Rc<Support>>,
 }
 
 #[derive(Clone, Copy)]
@@ -24,12 +26,17 @@ pub(super) struct Sample {
     pub uv: P2,
     pub point: P3,
     jet: Jet,
-    sign: f64,
+    pub normal: Option<V3>,
+    chart: bool,
 }
 
 impl Sample {
     fn report(self) -> Value {
-        json!({"face":self.id,"point_mm":self.point,"uv":self.uv})
+        if self.chart {
+            json!({"face":self.id,"point_mm":self.point,"analytic_chart_uv":self.uv})
+        } else {
+            json!({"face":self.id,"point_mm":self.point,"uv":self.uv})
+        }
     }
 }
 
@@ -44,6 +51,22 @@ impl Patch {
             jet: Rc::new(cell.jet(None)),
             cell: Rc::new(cell),
             sign,
+            radial: None,
+        }
+    }
+    pub fn analytic(id: i32, cell: Cell, sign: f64, support: Support) -> Self {
+        let mut p = Self::new(id, cell, sign);
+        p.radial = Some(Rc::new(support));
+        p
+    }
+    fn ring_curvature(&self, uv: [I; 2]) -> Option<[I; 2]> {
+        self.radial.as_ref()?.ring_curvature(uv)
+    }
+    fn oriented(&self, jet: Jet) -> Option<V3> {
+        if let Some(s) = self.radial.as_ref() {
+            Some(s.outward(jet.position, self.sign))
+        } else {
+            signed(jet, self.sign)
         }
     }
     pub fn at(&self, uv: P2) -> Sample {
@@ -53,16 +76,21 @@ impl Patch {
             uv,
             point: jet.position.map(I::mid),
             jet,
-            sign: self.sign,
+            normal: self.oriented(jet),
+            chart: self.radial.is_some(),
         }
     }
     pub fn center(&self) -> Sample {
         self.at(self.cell.center())
     }
     fn split(&self, axis: usize) -> Option<[Self; 2]> {
-        self.cell
-            .bisect(axis)
-            .map(|children| children.map(|c| Self::new(self.id, c, self.sign)))
+        self.cell.bisect(axis).map(|children| {
+            children.map(|c| {
+                let mut p = Self::new(self.id, c, self.sign);
+                p.radial = self.radial.clone();
+                p
+            })
+        })
     }
     fn project(&self, p: P3) -> Sample {
         // This local tangent-plane iteration *only* proposes an upper-bound
@@ -101,7 +129,7 @@ impl Patch {
 }
 
 fn possible(a: &Patch, b: &Patch, d: V3, cos: f64) -> bool {
-    let (Some(n), Some(m)) = (signed(*a.jet, a.sign), signed(*b.jet, b.sign)) else {
+    let (Some(n), Some(m)) = (a.oriented(*a.jet), b.oriented(*b.jet)) else {
         return true;
     };
     interval::dot(n, m).lo <= -cos && interval::dot(n, d).lo < 0. && interval::dot(m, d).hi > 0.
@@ -113,6 +141,17 @@ fn lower_gap(a: &Patch, b: &Patch, cos: f64) -> Option<f64> {
         return None;
     }
     let mut gap = interval::len2(d).sqrt().lo;
+    if a.id == b.id
+        && a.sign == b.sign
+        && let Some(support) = &a.radial
+    {
+        gap = gap.max(support.opposed_chord(cos));
+    }
+    if let (Some(x), Some(y)) = (&a.radial, &b.radial) {
+        gap = gap
+            .max(x.lower(**y, b.jet.position))
+            .max(y.lower(**x, a.jet.position));
+    }
     // A separating direction need not be stationary. Any projected gap
     // between the two rational control hulls bounds Euclidean separation.
     for x in [a, b] {
@@ -129,7 +168,7 @@ fn lower_gap(a: &Patch, b: &Patch, cos: f64) -> Option<f64> {
 }
 
 pub(super) fn candidate_gap(a: Sample, b: Sample, cos: f64) -> Option<I> {
-    let (n, m) = (signed(a.jet, a.sign)?, signed(b.jet, b.sign)?);
+    let (n, m) = (a.normal?, b.normal?);
     let d = interval::sub(b.jet.position, a.jet.position);
     if interval::dot(n, m).hi > -cos || interval::dot(n, d).hi >= 0. || interval::dot(m, d).lo <= 0.
     {
@@ -139,6 +178,43 @@ pub(super) fn candidate_gap(a: Sample, b: Sample, cos: f64) -> Option<I> {
     (r.lo > 0. && r.finite()).then_some(r)
 }
 
+// The witness test alone may never erase a cell from an enclosure.
+// To exclude the connected image of a UV rectangle, the whole position
+// hull must miss *every* edge enclosure and its center must be off-face.
+pub(super) trait Domain {
+    fn valid(&mut self, p: Sample) -> bool;
+    fn excludes(&mut self, _p: &Patch) -> bool {
+        false
+    }
+}
+#[cfg(test)]
+impl<F: FnMut(Sample) -> bool> Domain for F {
+    fn valid(&mut self, p: Sample) -> bool {
+        self(p)
+    }
+}
+impl Patch {
+    #[cfg(test)]
+    pub(super) fn misses_edges(&self, edges: &[V3]) -> bool {
+        self.misses_trims(edges, &[])
+    }
+    pub(super) fn misses_trims(&self, edges: &[V3], supports: &[Option<Boundary>]) -> bool {
+        let hull = self.jet.position;
+        !edges.is_empty()
+            && hull.iter().all(|r| r.finite())
+            && self.oriented(*self.jet).is_some()
+            && edges.iter().enumerate().all(|(i, e)| {
+                if (0..3).any(|k| hull[k].hi < e[k].lo || hull[k].lo > e[k].hi) {
+                    return true;
+                }
+                let Some(Some(s)) = supports.get(i) else {
+                    return false;
+                };
+                let scale = e.iter().map(|x| x.abs().hi).fold(0_f64, f64::max);
+                s.misses(hull, 2e-4 + 2e-12 * scale)
+            })
+    }
+}
 #[derive(Clone)]
 pub(super) enum Task {
     Curvature(Patch, bool),
@@ -149,27 +225,51 @@ impl Task {
     fn lower(&self) -> Option<f64> {
         match self {
             Self::Curvature(p, max) => {
-                let k = p.jet.curvature();
+                let k = p
+                    .ring_curvature(p.cell.uv)
+                    .unwrap_or_else(|| p.jet.curvature());
                 Some(if *max { -k[1].hi } else { k[0].lo })
             }
             Self::Wall(a, b, c) => lower_gap(a, b, *c),
         }
     }
-    fn split(&self) -> Option<[Self; 2]> {
+    fn split(&self, domain: &mut impl Domain) -> Option<[Self; 2]> {
         match self {
             Self::Curvature(p, max) => {
                 let mut best = None;
                 let mut bound = f64::NEG_INFINITY;
                 let axis = usize::from(p.jet.lengths()[1] > p.jet.lengths()[0]);
+                // A removed extremum can be constant along a generator.
+                // Never let rounding noise force repeated splits along
+                // that generator while the other axis isolates the trim.
+                let outside_center = !domain.valid(p.center());
+                let mut secondary = f64::NEG_INFINITY;
                 // Choose the more informative split, especially on ruled
                 // surfaces whose curvature is constant down a generator.
                 for i in [axis, 1 - axis] {
                     if let Some(parts) = p.split(i) {
                         let pair = parts.map(|c| Self::Curvature(c, *max));
-                        let key = pair[0].lower()?.min(pair[1].lower()?);
-                        if best.is_none() || key > bound {
+                        let mut score = |child: &Self| {
+                            if outside_center
+                                && let Self::Curvature(p, _) = child
+                                && domain.excludes(p)
+                            {
+                                return Some(f64::INFINITY);
+                            }
+                            child.lower()
+                        };
+                        let a = score(&pair[0])?;
+                        let b = score(&pair[1])?;
+                        let key = a.min(b);
+                        let other = a.max(b);
+                        let tie = key == bound
+                            || (key.is_finite()
+                                && bound.is_finite()
+                                && (key - bound).abs() <= 1e-10 * (1. + key.abs()));
+                        if best.is_none() || (!tie && key > bound) || (tie && other > secondary) {
                             best = Some(pair);
                             bound = key;
+                            secondary = other;
                         }
                     }
                 }
@@ -197,12 +297,25 @@ impl Task {
     fn try_witness(&self, limit: &mut Best, valid: &mut impl FnMut(Sample) -> bool) {
         match self {
             Self::Curvature(p, max) => {
-                let s = p.center();
-                let k = s.jet.curvature();
-                let hi = if *max { -k[1].lo } else { k[0].hi };
-                if hi < limit.upper && k[usize::from(*max)].finite() && valid(s) {
-                    limit.upper = hi;
-                    limit.at = s.report();
+                let mut observe = |s: Sample| {
+                    let k = p
+                        .ring_curvature(s.uv.map(I::exact))
+                        .unwrap_or_else(|| s.jet.curvature());
+                    let hi = if *max { -k[1].lo } else { k[0].hi };
+                    if hi < limit.upper && k[usize::from(*max)].finite() && valid(s) {
+                        limit.upper = hi;
+                        limit.at = s.report();
+                    }
+                };
+                observe(p.center());
+                if p.ring_curvature(p.cell.uv).is_some() {
+                    // The zero and extremum of the parallel curvature lie
+                    // on meridian-chart boundaries. Validate on the native
+                    // trimmed face even for an exact analytical candidate.
+                    let [u, v] = p.cell.uv;
+                    for t in [v.lo, v.hi] {
+                        observe(p.at([u.mid(), t]));
+                    }
                 }
             }
             Self::Wall(a, b, c) => {
@@ -269,17 +382,94 @@ impl Best {
             self.at = at
         }
     }
+    // Many ring-chart pairs can have the same sharp lower bound. A
+    // breadth-first tie-break may spend the entire budget outside the
+    // trimmed band. Try the opposed pairs of chart centers first. This
+    // seeds only an upper bound. All tasks still participate in solve().
+    pub fn seed_ring_pair(
+        &mut self,
+        a: &[Patch],
+        b: &[Patch],
+        cos: f64,
+        mut valid: impl FnMut(Sample) -> bool,
+    ) {
+        let centers = b.iter().map(Patch::center).collect::<Vec<_>>();
+        for p in a.iter().map(Patch::center) {
+            for &q in &centers {
+                if let Some(d) = candidate_gap(p, q, cos)
+                    && d.hi < self.upper
+                    && valid(p)
+                    && valid(q)
+                {
+                    self.upper = d.hi;
+                    self.at = json!({"first":p.report(),"second":q.report()});
+                }
+            }
+        }
+    }
+    // Start with certified opposing samples, then approach the angular
+    // limit along a chart coordinate. This only supplies upper bounds.
+    // The full interval search still covers both sides of every fold.
+    pub fn seed_fold(
+        &mut self,
+        patches: &[Patch],
+        cos: f64,
+        mut valid: impl FnMut(Sample) -> bool,
+    ) {
+        let mut attempts = 0;
+        for (i, first) in patches.iter().enumerate() {
+            let p = first.center();
+            for second in &patches[i..] {
+                let q = second.center();
+                let Some(gap) = candidate_gap(p, q, cos) else {
+                    continue;
+                };
+                if attempts >= 64 {
+                    return;
+                }
+                attempts += 1;
+                let mut best = (q, gap);
+                for axis in 0..2 {
+                    let mut uv = q.uv;
+                    let range = second.cell.uv[axis];
+                    for end in [range.lo, range.hi] {
+                        let (mut a, mut b) = (q.uv[axis], end);
+                        for _ in 0..38 {
+                            let t = (a + b) * 0.5;
+                            uv[axis] = t;
+                            let candidate = second.at(uv);
+                            if let Some(d) = candidate_gap(p, candidate, cos) {
+                                if d.hi < best.1.hi {
+                                    best = (candidate, d);
+                                }
+                                a = t;
+                            } else {
+                                b = t;
+                            }
+                        }
+                    }
+                }
+                for (candidate, d) in [best, (q, gap)] {
+                    if d.hi < self.upper && valid(p) && valid(candidate) {
+                        self.upper = d.hi;
+                        self.at = json!({"first":p.report(),"second":candidate.report()});
+                    }
+                }
+            }
+        }
+    }
     pub fn solve(
         mut self,
         tasks: impl IntoIterator<Item = Task>,
         max: bool,
         tolerance: f64,
         budget: usize,
-        mut valid: impl FnMut(Sample) -> bool,
+        mut domain: impl Domain,
     ) -> Value {
         let mut q = BinaryHeap::new();
         let mut serial = 0;
         let mut expansions = 0;
+        let mut excluded = 0usize;
         let mut stop = "exhausted";
         let push = |task: Task, q: &mut BinaryHeap<Entry>, id: &mut usize| {
             if let Some(lower) = task.lower() {
@@ -298,7 +488,15 @@ impl Best {
             if item.lower >= self.upper {
                 break;
             }
-            item.task.try_witness(&mut self, &mut valid);
+            let outside = match &item.task {
+                Task::Curvature(p, _) => domain.excludes(p),
+                Task::Wall(a, b, _) => domain.excludes(a) || domain.excludes(b),
+            };
+            if outside {
+                excluded += 1;
+                continue;
+            }
+            item.task.try_witness(&mut self, &mut |s| domain.valid(s));
             if self.upper.is_finite() && (self.upper - item.lower).next_up() <= tolerance {
                 self.lower = self.lower.min(item.lower);
                 stop = "tolerance";
@@ -309,7 +507,7 @@ impl Best {
                 stop = "budget";
                 break;
             }
-            if let Some(parts) = item.task.split() {
+            if let Some(parts) = item.task.split(&mut domain) {
                 for c in parts {
                     push(c, &mut q, &mut serial)
                 }
@@ -330,6 +528,6 @@ impl Best {
         };
         json!({"lower":lower.is_finite().then_some(lower),"upper":upper.is_finite().then_some(upper),
             "converged":width.is_some_and(|v|v<=tolerance),"width":width,"tolerance":tolerance,"witness":self.at,
-            "expanded":expansions,"stop":stop,"cells_considered":serial})
+            "trim_exclusions":excluded,"expanded":expansions,"stop":stop,"cells_considered":serial})
     }
 }

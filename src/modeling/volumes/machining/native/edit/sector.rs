@@ -7,20 +7,20 @@ use select::{distance, norm};
 #[derive(Serialize, Deserialize, JsonSchema, Clone)]
 #[serde(deny_unknown_fields)]
 pub(super) struct RevolveFrame {
-    plane: String,
+    pub(super) plane: String,
     origin_mm: P3,
     x_direction: P3,
     y_direction: P3,
-    axis_start_mm: P3,
+    pub(super) axis_start_mm: P3,
     axis_end_mm: P3,
-    centroid_mm: P3,
-    area_mm2: f64,
+    pub(super) centroid_mm: P3,
+    pub(super) area_mm2: f64,
     points_mm: Vec<P3>,
 }
 
 const TOL: f64 = 1e-8;
 impl RevolveFrame {
-    fn axes(&self) -> Result<[P3; 3]> {
+    pub(super) fn axes(&self) -> Result<[P3; 3]> {
         let axis = unit(sub(self.axis_end_mm, self.axis_start_mm))?;
         let c = sub(self.centroid_mm, self.axis_start_mm);
         let radius = sub(c, mul(axis, dot(c, axis)));
@@ -265,7 +265,7 @@ pub(super) fn guard(c: &Obj, f: &Obj) -> Result<Value> {
     }
     let mut parameters = vec![];
     for name in ["Extent", "ExtentTwo"] {
-        if f.int("ExtentType")? == 20739 || (name == "ExtentTwo" && !f.flag("IsTwoDirectional")?) {
+        if f.int("ExtentType")? != 20738 || (name == "ExtentTwo" && !f.flag("IsTwoDirectional")?) {
             continue;
         }
         let p = f.obj(name)?.obj("Angle")?;

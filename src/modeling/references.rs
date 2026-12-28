@@ -206,6 +206,100 @@ impl Record {
         Ok(obj)
     }
 }
+// An ephemeral BRep identity for checking a planar support inside one edit.
+// No temporary document path or key is added to the persistent reference store.
+pub(super) struct TrialFace {
+    record: Record,
+    token: String,
+}
+impl TrialFace {
+    pub(super) fn read(d: &Obj, face: &Obj) -> Result<Self> {
+        // New contexts for the same face need not have identical bytes. Pin
+        // the source face in the preview with its native identity. The actual
+        // match in every private copy still requires a unique BRep key bind.
+        let name = face.text("InternalName")?;
+        ensure!(
+            !name.trim().is_empty(),
+            "Planar support has no internal name"
+        );
+        let owner = sketch_guard::key(&face.obj("CreatedByFeature")?)?;
+        let parent = face.obj("Parent")?;
+        let bodies = d.obj("ComponentDefinition")?.obj("SurfaceBodies")?;
+        let mut index = None;
+        for n in 1..=bodies.int("Count")? {
+            if bodies.item(n)?.same(&parent)? {
+                ensure!(index.replace(n).is_none(), "Ambiguous support body");
+            }
+        }
+        let number = index.context("Support body not found")?;
+        let token = hash(&serde_json::to_vec(&("face", number, owner, name))?);
+        let record = record(
+            d,
+            &d.obj("ReferenceKeyManager")?,
+            face,
+            Selection::Faces,
+            None,
+        )?;
+        ensure!(
+            !record.key.is_empty() && !record.context.is_empty(),
+            "Missing face key or context"
+        );
+        Ok(Self { record, token })
+    }
+
+    pub(super) fn token(&self) -> &str {
+        &self.token
+    }
+
+    pub(super) fn bind_planar(&self, d: &Obj) -> Result<Obj> {
+        let obj = self
+            .record
+            .bind(&d.obj("ReferenceKeyManager")?, Selection::Faces)?;
+        ensure!(
+            obj.int("SurfaceType")? == 5890,
+            "The selected planar face changed type"
+        );
+        Ok(obj)
+    }
+
+    pub(super) fn verify(&self, d: &Obj, face: &Obj) -> Result<()> {
+        let obj = self.bind_planar(d)?;
+        ensure!(
+            face.int("Type")? == Selection::Faces.type_id()
+                && obj.int("TransientKey")? == face.int("TransientKey")?
+                && obj.obj("Parent")?.same(&face.obj("Parent")?)?,
+            "The sketch is not attached to the reviewed planar face"
+        );
+        Ok(())
+    }
+}
+
+// Store the reviewed path, never the disposable path of a projection trial.
+pub(super) fn projection_key(d: &Obj, edge: &Obj, path: &str) -> Result<String> {
+    let mut r = record(
+        d,
+        &d.obj("ReferenceKeyManager")?,
+        edge,
+        Selection::Edges,
+        None,
+    )?;
+    r.path = path.to_string();
+    save(&r)
+}
+
+pub(super) fn check_projection(d: &Obj, edge: &Obj, token: &str) -> Result<()> {
+    let r = load(token)?;
+    let group = r.verify(d, true)?;
+    ensure!(group == Selection::Edges, "Expected an edge reference");
+    let bound = r.bind(&d.obj("ReferenceKeyManager")?, group)?;
+    ensure!(
+        bound.int("TransientKey")? == edge.int("TransientKey")?
+            && bound.obj("Parent")?.same(&edge.obj("Parent")?)?,
+        "Projection linked to a different native edge"
+    );
+    Ok(())
+}
+
 pub(super) fn bound_face(d: &Obj, token: &str) -> Result<Obj> {
     let r = load(token)?;
     let group = r.verify(d, false)?;

@@ -1,7 +1,8 @@
-//! Length systems for coupled sweep dimensions. Parse the original expression
-//! once into the same bounded postfix language as the distance evaluator.
-//! The linear form is used for solving only. Verify every native expression.
+//! Length systems for coupled sweep dimensions. Invert monotone one-input
+//! quadratics first. Additional rows may supply independent weighted sums
+//! of squared lengths. Always verify all original native expressions.
 use super::*;
+mod squared;
 
 const MAX: usize = 128;
 const RANK_ERROR: &str = "Singular or ill-conditioned sweep system";
@@ -107,13 +108,13 @@ struct Equation {
     row: Vec<f64>,
     offset: f64,
     direct: Option<usize>,
+    squared: Option<bool>,
+    polynomial: Option<(usize, SweepFormula)>,
 }
 
 impl Equation {
     fn parse(raw: &str, names: &BTreeMap<String, usize>) -> Result<Self> {
         let expr = Expr::parse(raw, names)?;
-        let mut row = linear(&expr, names.len())?;
-        let offset = row.pop().context("Missing sweep offset")?;
         let mut direct = None;
         // A row in a coupled component can still have just one reader.
         // Preserve the original grammar for these rows, including bare names.
@@ -125,20 +126,67 @@ impl Equation {
             if raw.trim() == name {
                 direct = Some(i);
             } else {
-                SweepFormula::parse(raw, name)?;
+                let formula = SweepFormula::parse(raw, name)?;
+                if matches!(formula.inverse, Inverse::Polynomial(_)) {
+                    // Replace just this row by x_i = inverse(target). Keep
+                    // the original expression for the final residual check.
+                    let mut row = vec![0.; names.len()];
+                    row[i] = 1.;
+                    return Ok(Self {
+                        expr,
+                        row,
+                        offset: 0.,
+                        direct: None,
+                        squared: None,
+                        polynomial: Some((i, formula)),
+                    });
+                }
             }
         }
+        if expr.inputs.len() > 1
+            && let Some((row, offset, root)) = squared::coefficients(&expr, names.len())
+        {
+            return Ok(Self {
+                expr,
+                row,
+                offset,
+                direct: None,
+                polynomial: None,
+                squared: Some(root),
+            });
+        }
+        let mut row = linear(&expr, names.len())?;
+        let offset = row.pop().context("Missing sweep offset")?;
         Ok(Self {
             expr,
             row,
             offset,
             direct,
+            polynomial: None,
+            squared: None,
         })
     }
 
     fn value(&self, inputs: &[f64]) -> Result<f64> {
         let mm = self.expr.evaluate(inputs)?;
         length(mm)?;
+        if let Some((i, formula)) = &self.polynomial {
+            formula.verify(inputs[*i], mm)?;
+            return Ok(mm);
+        }
+        if let Some(root) = self.squared {
+            let q = self
+                .row
+                .iter()
+                .zip(inputs)
+                .fold(self.offset, |s, (k, x)| k.mul_add(x * x, s));
+            let actual = if root { q.sqrt() } else { q };
+            ensure!(
+                (actual - mm).abs() < EPS,
+                "Square sum evaluation lost precision"
+            );
+            return Ok(mm);
+        }
         let projected = self
             .row
             .iter()
@@ -174,18 +222,70 @@ pub(in super::super::super) fn system_value(inputs: &[(String, f64)], raw: &str)
     eq.value(&values)
 }
 
+// For x,y>0 and positive a,b the line a*x-b*y=c has positive
+// slope. Its distance to the origin increases strictly in the positive
+// quadrant. Swap axes when c is negative. Compute the smaller component
+// using the conjugate so near-tangency does not subtract two close roots.
+fn solve_diagonal(
+    equations: &[Equation],
+    targets: &[f64],
+    radius: f64,
+    axes: [f64; 2],
+) -> Result<Vec<f64>> {
+    for (eq, &goal) in equations.iter().zip(targets) {
+        if eq.squared.is_some() {
+            continue;
+        }
+        let [mut a, mut b] = [eq.row[0] / axes[0], -eq.row[1] / axes[1]];
+        if a == 0. || b == 0. || a.is_sign_positive() != b.is_sign_positive() {
+            continue;
+        }
+        let mut c = goal - eq.offset;
+        if a < 0. {
+            a = -a;
+            b = -b;
+            c = -c;
+        }
+        let swap = c < 0.;
+        if swap {
+            std::mem::swap(&mut a, &mut b);
+            c = -c;
+        }
+        let norm = a.hypot(b);
+        ensure!(
+            norm.is_finite() && norm > 1. / MAX_CONDITION && norm <= MAX_CONDITION,
+            "{RANK_ERROR}"
+        );
+        a /= norm;
+        b /= norm;
+        c /= norm;
+        ensure!(
+            c.is_finite() && c < a * radius,
+            "Hypotenuse and difference require a positive pair"
+        );
+        let projection = ((radius - c) * (radius + c)).sqrt();
+        ensure!(projection > radius / MAX_CONDITION, "{RANK_ERROR}");
+        let y = ((a * radius - c) * (a * radius + c)) / (a * projection + b * c);
+        let x = (c + b * y) / a;
+        length(x)?;
+        length(y)?;
+        return Ok(if swap { vec![y, x] } else { vec![x, y] });
+    }
+    bail!("A diagonal requires a signed difference between both drivers")
+}
+
 // Complete pivoting selects independent rows from a rectangular matrix.
 // Carry an identity block through elimination to estimate the infinity-norm
 // condition number of the chosen basis without forming normal equations.
-fn solve(equations: &[Equation], targets: &[f64], n: usize) -> Result<Vec<f64>> {
-    let m = equations.len();
+fn solve(rows: Vec<(Vec<f64>, f64)>, n: usize) -> Result<Vec<f64>> {
+    let m = rows.len();
+    ensure!(m >= n, "{RANK_ERROR}");
     let mut order = (0..n).collect::<Vec<_>>();
     let mut matrix = Vec::with_capacity(m);
     let mut norm = 0_f64;
-    for (i, eq) in equations.iter().enumerate() {
-        norm = norm.max(eq.row.iter().map(|x| x.abs()).sum());
-        let mut row = eq.row.clone();
-        row.push(targets[i] - eq.offset);
+    for (i, (mut row, rhs)) in rows.into_iter().enumerate() {
+        norm = norm.max(row.iter().map(|x| x.abs()).sum());
+        row.push(rhs);
         row.resize(n + 1 + m, 0.);
         row[n + 1 + i] = 1.;
         matrix.push(row);
@@ -246,7 +346,7 @@ pub(in super::super::super) fn sweep_system(
     let map = indices(names.iter().map(String::as_str))?;
     let mut equations = Vec::with_capacity(goals.len());
     let mut targets = Vec::with_capacity(goals.len());
-    let mut anchors = BTreeMap::new();
+    let mut anchors = BTreeMap::<usize, Vec<_>>::new();
     let mut repeated = BTreeMap::new();
     for &(raw, mm) in goals {
         length(mm)?;
@@ -256,22 +356,37 @@ pub(in super::super::super) fn sweep_system(
             repeated.insert(spelling, mm).is_none_or(|old| old == mm),
             "{INCONSISTENT}"
         );
-        if let Some(i) = eq.direct {
-            anchors.insert(i, mm);
-        }
+        let target = if let Some((i, formula)) = &eq.polynomial {
+            anchors.entry(*i).or_default().push((Some(raw), mm));
+            formula.solve(mm)?
+        } else {
+            if let Some(i) = eq.direct {
+                anchors.entry(i).or_default().push((None, mm));
+            }
+            mm
+        };
         equations.push(eq);
-        targets.push(mm);
+        targets.push(target);
     }
-    let mut values = solve(&equations, &targets, n)?;
-    // Keep approved direct references bit-exact, even if elimination chose
-    // a different row. Re-check all formulas after restoring the anchors.
-    for (i, mm) in anchors {
-        values[i] = mm;
+    let mut values = if equations.iter().any(|e| e.squared.is_some()) {
+        squared::solve_lengths(&equations, &targets, n)?
+    } else {
+        let rows = equations
+            .iter()
+            .zip(&targets)
+            .map(|(eq, t)| (eq.row.clone(), t - eq.offset))
+            .collect();
+        solve(rows, n)?
+    };
+    // Keep direct references bit-exact. Independent inverses for the same
+    // driver must agree, even if elimination chose a different row.
+    for (i, readers) in anchors {
+        values[i] = sweep_goals(&names[i], readers)?;
     }
     for &mm in &values {
         length(mm)?;
     }
-    for (eq, target) in equations.iter().zip(targets) {
+    for (eq, &(_, target)) in equations.iter().zip(goals) {
         let actual = eq.value(&values)?;
         ensure!(
             (target - actual).abs() <= ROUNDING * target,
@@ -287,6 +402,72 @@ mod tests {
 
     const SUM: &str = "SpanRail + TrimRail";
     const DIFFERENCE: &str = "SpanRail - TrimRail";
+
+    #[test]
+    fn two_driver_diagonal_is_unique_only_with_checked_difference() -> Result<()> {
+        let diag = "sqrt(SpanRail * SpanRail + TrimRail * TrimRail)";
+        let diff = "SpanRail - TrimRail + 5 mm";
+        for (x, y, r, d) in [
+            (4., 3., 5., 6.),
+            (8., 6., 10., 7.),
+            (3., 4., 5., 4.),
+            (6., 8., 10., 3.),
+        ] {
+            let mut pair = names();
+            for _ in 0..2 {
+                let vals = sweep_system(&pair, &[(diag, r), (diff, d)])?;
+                let idx = usize::from(pair[0] == "TrimRail");
+                assert!((vals[idx] - x).abs() < 1e-10 && (vals[1 - idx] - y).abs() < 1e-10);
+                assert_eq!(vals, sweep_system(&pair, &[(diff, d), (diag, r)])?);
+                pair.reverse();
+            }
+        }
+        let pair = [("SpanRail".to_owned(), 4.), ("TrimRail".to_owned(), 3.)];
+        assert_eq!(system_value(&pair, diag)?, 5.);
+        for (other, d) in [(SUM, 7.), (diff, 10.), (diff, 11.), (diag, 5.)] {
+            assert!(sweep_system(&names(), &[(diag, 5.), (other, d)]).is_err());
+        }
+        assert!(sweep_system(&names(), &[(diag, 5.), (diff, 6.), (SUM, 8.)]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn nonlinear_readers_anchor_a_coupled_component() -> Result<()> {
+        let curve = "SpanRail * SpanRail / 8 mm + 3 mm";
+        let diag = "sqrt(TrimRail * TrimRail + 3 mm * 3 mm)";
+        let mut goals = [
+            (SUM, 12.),
+            (curve, 11.),
+            (diag, 5.),
+            (DIFFERENCE, 4.),
+            ("SpanRail", 8.),
+        ];
+        for _ in 0..goals.len() {
+            assert_eq!(sweep_system(&names(), &goals)?, [8., 4.]);
+            goals.rotate_left(1);
+        }
+        assert_eq!(
+            sweep_system(&names(), &[(SUM, 12.), (curve, 11.)])?,
+            [8., 4.]
+        );
+        assert_eq!(sweep_system(&names(), &[(SUM, 12.), (diag, 5.)])?, [8., 4.]);
+        assert_eq!(system_value(&[("SpanRail".into(), 8.)], curve)?, 11.);
+        for pair in [
+            [(SUM, 8.), (curve, 11.)],
+            [(SUM, 12.), (curve, 3.)],
+            [(SUM, 12.), ("(SpanRail - 1 mm)^2 ul / 1 mm", 4.)],
+            [(SUM, 12.), ("SpanRail * TrimRail / 8 mm", 4.)],
+            [(curve, 11.), ("SpanRail", 8.)],
+        ] {
+            assert!(sweep_system(&names(), &pair).is_err());
+        }
+        goals[4].1 = 7.;
+        assert!(sweep_system(&names(), &goals).is_err());
+        goals[4].1 = 8.;
+        goals[0].1 = 12.01;
+        assert!(sweep_system(&names(), &goals).is_err());
+        Ok(())
+    }
 
     fn names() -> [String; 2] {
         ["SpanRail".into(), "TrimRail".into()]

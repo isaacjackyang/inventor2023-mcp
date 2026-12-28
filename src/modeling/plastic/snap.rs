@@ -1,25 +1,43 @@
 //! Displacement-controlled cantilever screening for the parametric snap pair.
 //! A slender, inextensible, uniform arm bends under a transverse end load at the
-//! shoulder. The tooth rotates rigidly there. Keeper reactions are not solved.
+//! shoulder. The optional keeper contact problem uses a separate force and
+//! end moment solution, independent of all prescribed displacements.
 use super::*;
+mod contact;
+mod history;
 mod path;
+mod slip;
+use contact::UpperContact;
 pub use path::{SnapPath, snap_fit_path};
 
-#[derive(Deserialize, JsonSchema, Clone, Copy)]
+#[derive(Deserialize, Serialize, JsonSchema, Clone, Copy)]
 #[serde(deny_unknown_fields)]
 pub struct SnapPosition {
     /// Keeper displacement along hook +X from its seated location, 0..100000 mm.
     offset_mm: f64,
     /// Downward displacement of the arm center at the tooth shoulder, 0..60% of free length.
     deflection_mm: f64,
+    /// Signed keeper translation in the hook's +Y direction. Omit for zero.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lift_mm: Option<f64>,
+}
+impl SnapPosition {
+    fn lift(self) -> f64 {
+        self.lift_mm.unwrap_or(0.)
+    }
 }
 request!(SnapCheck {
     /// Either side of a matched snap_fit design.
     design:Plastic,
-    /// Independent prescribed positions in the hook frame. Up to 64.
+    /// Independent prescribed positions in the hook frame. Up to 64. Use [] for contact or contact_history alone.
     positions:Vec<SnapPosition>,
     /// Return the XY profile at this 1-based position. Omit for summary only.
-    profile_position:Option<usize>
+    profile_position:Option<usize>,
+    /// Separately solve a single upper tooth corner contacting the keeper ceiling.
+    /// 2D estimate, frictionless by default or with specified sliding. Does not use prescribed positions as contact data.
+    contact:Option<UpperContact>,
+    /// Independent multi-pad contact history on the straight arm, with elastic compliance, stick/slip and lift-off. Small-displacement model with user-defined pads, separate from the geometric keeper.
+    contact_history:Option<history::ContactHistory>
 });
 
 // theta'' = -lambda*cos(theta) with theta(0)=0, theta'(1)=0, arc length scaled by L.
@@ -112,7 +130,7 @@ fn area(poly: &[P2]) -> f64 {
 struct Contact {
     x: P2,
     window: P2,
-    frame_height: f64,
+    frame: P2,
     bars: P2,
     gaps: P2,
     frame_gap: f64,
@@ -134,9 +152,12 @@ impl Contact {
         }
         self.gaps[0] = self.gaps[0].min(lo - self.window[0]);
         self.gaps[1] = self.gaps[1].min(self.window[1] - hi);
-        for (i, [low, high]) in [[0., self.window[0]], [self.window[1], self.frame_height]]
-            .into_iter()
-            .enumerate()
+        for (i, [low, high]) in [
+            [self.frame[0], self.window[0]],
+            [self.window[1], self.frame[1]],
+        ]
+        .into_iter()
+        .enumerate()
         {
             self.frame_gap = self.frame_gap.min((low - hi).max(lo - high));
             if lo < high && hi > low {
@@ -157,6 +178,7 @@ struct Pair {
     engagement: f64,
 }
 struct Bent {
+    tooth: [P2; 6],
     profile: Vec<P2>,
     p: f64,
     chord_error: f64,
@@ -197,8 +219,9 @@ impl Pair {
         let l = self.length;
         ensure!(
             (0.0..=100000.).contains(&state.offset_mm)
-                && (0.0..=0.6 * l).contains(&state.deflection_mm),
-            "Expected 0..100000 mm offset and 0..60% of free arm length for deflection"
+                && (0.0..=0.6 * l).contains(&state.deflection_mm)
+                && state.lift().abs() <= 100000.,
+            "Expected 0..100000 mm offset and 0..60% of free arm length for deflection, lift within +/-100000 mm"
         );
         let [p, norm] = solve(state.deflection_mm / l)?;
         let span = l / norm;
@@ -223,13 +246,14 @@ impl Pair {
         let a = self.arm;
         let l = self.length;
         let x1 = 2. * a + l - self.gap + state.offset_mm;
+        let lift = state.lift();
         let mut contact = Contact {
             x: [x1 - self.depth, x1],
             window: [
-                2. * a - self.engagement - self.gap,
-                3. * a + self.tooth - self.engagement,
+                2. * a - self.engagement - self.gap + lift,
+                3. * a + self.tooth - self.engagement + lift,
             ],
-            frame_height: 5. * a,
+            frame: [lift, 5. * a + lift],
             bars: [0.; 2],
             gaps: [f64::INFINITY; 2],
             frame_gap: f64::INFINITY,
@@ -290,16 +314,19 @@ impl Pair {
         } else {
             "outside_window"
         };
-        let row = json!({
+        let mut row = json!({
             "offset_mm":state.offset_mm,"deflection_mm":state.deflection_mm,"shoulder_center_mm":center,
             "clockwise_deg":p.asin().to_degrees(),"root_curvature_per_mm":curvature,
             "dimensionless_load":2.*p*norm*norm,"keeper_x_mm":contact.x,"window_y_mm":contact.window,
-            "frame_y_mm":[0.,contact.frame_height],"status":status,
+            "frame_y_mm":contact.frame,"status":status,
             "window_gaps_mm":contact.frame_gap.is_finite().then_some(contact.gaps),
             "overlap_mm3":sum,"lower_bar_mm3":contact.bars[0]*self.width,
             "upper_bar_mm3":contact.bars[1]*self.width,"profile_chord_bound_mm":error,
             "volume_tolerance_mm3":bound
         });
+        if let Some(shift) = state.lift_mm {
+            row["lift_mm"] = json!(shift);
+        }
         let mut path = Vec::new();
         if detail {
             path = vec![[0., 0.], [2. * a, 0.]];
@@ -309,6 +336,7 @@ impl Pair {
             path.extend([[2. * a, 4. * a], [0., 4. * a]]);
         }
         Ok(Bent {
+            tooth,
             profile: path,
             p,
             chord_error: error,
@@ -319,8 +347,11 @@ impl Pair {
 
 pub fn snap_fit_check(request: SnapCheck) -> Result<Value> {
     ensure!(
-        (1..=64).contains(&request.positions.len()),
-        "Provide 1..64 insertion positions"
+        request.positions.len() <= 64
+            && (!request.positions.is_empty()
+                || request.contact.is_some()
+                || request.contact_history.is_some()),
+        "Provide 1..64 insertion positions or use [] with contact"
     );
     if let Some(k) = request.profile_position {
         ensure!(
@@ -340,9 +371,20 @@ pub fn snap_fit_check(request: SnapCheck) -> Result<Value> {
                 .with_context(|| format!("Position {}", i + 1))
         })
         .collect::<Result<Vec<_>>>()?;
-    Ok(
-        json!({"positions":samples,"profile_position":request.profile_position,"arm_segments":512,
+    let mut out = json!({"positions":samples,"profile_position":request.profile_position,"arm_segments":512,
         "hook_width_mm":width,"lateral_gap_mm":gap,
-        "scope":"Independent prescribed displacements. Inextensible uniform cantilever, transverse point load at shoulder, rigid tooth. Window gaps are lower then upper in the keeper span. Sampled geometric overlap only. No material, contact equilibrium, force, stress or continuous path certification."}),
-    )
+        "scope":"Independent prescribed displacements. Inextensible uniform cantilever, transverse point load at shoulder, rigid tooth. Window gaps are lower then upper in the keeper span. Sampled geometric overlap only. No material, contact equilibrium, force, stress or continuous path certification."});
+    if let Some(query) = request.contact {
+        out["contact"] = contact::solve_contact(&pair, query)?;
+        out["scope"] = json!(
+            "Positions use prescribed shoulder displacements only. Their dimensionless loads are not keeper reactions. See contact for the independent equilibrium estimate."
+        );
+    }
+    if let Some(query) = request.contact_history {
+        out["contact_history"] = history::solve(&pair, query)?;
+        out["scope"] = json!(
+            "Separate experiments. Positions are geometric samples, contact is a single keeper-corner solution, contact_history uses explicitly supplied fixed pads and a linear arm. Do not combine their forces."
+        );
+    }
+    Ok(out)
 }

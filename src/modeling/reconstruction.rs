@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::f64::consts::{PI, TAU};
 mod facets;
 pub(super) mod infer;
+mod machined;
 pub(super) mod outline;
 mod polyhedron;
 mod radial;
@@ -20,7 +21,8 @@ choices!(RecoveryMode {
     Turned,
     Hybrid,
     Rounded,
-    Planar
+    Planar,
+    Machined
 });
 mod step;
 mod transverse;
@@ -48,6 +50,16 @@ request!(ResizeStage{
     /// Optional new Z position of the shared shoulder between this cylinder and the next, before scaling.
     high_mm:Option<f64>
 });
+request!(
+    #[derive(Serialize)]
+    ResizeFlat {
+        /// MachinedFlatNNN from model.flats.
+        feature: String,
+        /// Signed plane offsets along the returned outward normal, relative to center_mm, before scaling.
+        expected_offset_mm: f64,
+        offset_mm: f64
+    }
+);
 #[derive(serde::Deserialize, rmcp::schemars::JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum RoundEdit {
@@ -65,7 +77,8 @@ pub enum RoundEdit {
 request!(Reconstruct{
     /// Use path for an absolute STEP, STP or IPT path. Use document_id for an active part. STEP supports a single part, in its own coordinates.
     source:Source,body:i32,
-    /// auto tries extrusions and holes, then full revolutions or exact planar B-rep. features requires editable features. turned accepts a full revolution, optionally with centered radial through holes. planar uses base features. hybrid builds a planar core plus exact circular flanks and finite multi-axis holes. Use mode hybrid to edit HybridBoreNNN diameters. rounded recovers a rounded lathe profile with optional longitudinal flat or centered end slot.
+    /// auto tries extrusions and holes, then full revolutions or exact planar B-rep. features requires editable features. turned accepts a full revolution, optionally with centered, eccentric or oblique transverse through holes on separate axial intervals. planar uses base features. hybrid builds a planar core plus exact circular flanks and finite multi-axis holes. Use mode hybrid to edit HybridBoreNNN diameters. rounded recovers a rounded lathe profile with optional longitudinal flat or centered end slot.
+    /// Explicit machined mode uses the local PythonOCC installation bundled with FreeCAD 1.1. Supply a metric STEP and set axis and center_mm to the stock axis. Supports intersecting or inclined through bores, turned shoulders and tapers, and multiple planar milling cuts. Review model.bores, model.flats and the residuals before applying.
     mode:Option<RecoveryMode>,
     /// Only in rounded mode. Edit the flat offset from the axis, or end slot width and depth in unscaled mm. Use model.cut from the reviewed source.
     round_cut:Option<RoundEdit>,
@@ -84,7 +97,9 @@ request!(Reconstruct{
     /// Change specific bore stages and shoulder positions before scaling. Use the stage IDs and expected values of the source plan.
     bore_stages:Option<Vec<ResizeStage>>,
     /// In turned mode only, change the diameters of the named cylindrical sections returned by model.diameters. Adjacent tapers keep their axial stations.
-    turn_diameters:Option<Vec<ResizeBore>>
+    turn_diameters:Option<Vec<ResizeBore>>,
+    /// Only for mode machined. Resize named side flats. For its MachinedBoreNNN through holes use bores. Its factors must be uniform.
+    machined_flats:Option<Vec<ResizeFlat>>
 });
 request!(ReconstructApply {
     review: Reconstruct,
@@ -356,7 +371,7 @@ impl Body {
     fn native(b: &Obj) -> Result<Self> {
         Self::native_filtered(b, None)
     }
-    fn native_filtered(b: &Obj, skip: Option<P3>) -> Result<Self> {
+    fn native_filtered(b: &Obj, mut skip: Option<(P3, &mut radial::Rims)>) -> Result<Self> {
         ensure!(
             b.flag("IsSolid")? && b.obj("FaceShells")?.int("Count")? == 1,
             "Select a solid with one closed shell"
@@ -372,9 +387,9 @@ impl Body {
         );
         for i in 1..=faces.int("Count")? {
             let f = faces.item(i)?;
-            if let Some(axis) = skip
+            if let Some((axis, _)) = &skip
                 && f.int("SurfaceType")? == 5891
-                && radial::other_wall(&f, axis)?
+                && radial::other_wall(&f, *axis)?
             {
                 continue;
             }
@@ -430,6 +445,18 @@ impl Body {
                 body.plane(select::normal(&f)?, loops)
             } else {
                 let g = f.obj("Geometry")?;
+                let edges = loops.into_iter().flatten().collect();
+                if let Some((_, rims)) = &mut skip {
+                    ensure!(ty == 5891, "Expected a drilled cylinder");
+                    rims.wall(
+                        xyz(&g.obj("BasePoint")?)?,
+                        inspect::vector(&g.obj("AxisVector")?)?,
+                        g.number("Radius")? * 10.,
+                        select::radial_inward(&f)?,
+                        edges,
+                    )?;
+                    continue;
+                }
                 body.wall(
                     xyz(&g.obj("BasePoint")?)?,
                     inspect::vector(&g.obj("AxisVector")?)?,
@@ -446,7 +473,7 @@ impl Body {
                         0.
                     },
                     select::radial_inward(&f)?,
-                    loops.into_iter().flatten().collect(),
+                    edges,
                 )
             }
             .with_context(|| format!("Face {i}"))?;
@@ -531,6 +558,10 @@ fn recover(bodies: Vec<(i32, Body)>, p: &Reconstruct) -> Result<Value> {
     }
 }
 fn read_plan(p: &Reconstruct) -> Result<Value> {
+    ensure!(
+        p.mode == Some(RecoveryMode::Machined) || p.machined_flats.is_none(),
+        "Select machined mode to edit machined_flats"
+    );
     let mut ids = vec![p.body];
     if let Some(extra) = &p.additional_bodies {
         ensure!(extra.len() < 16, "Select up to 16 bodies");
@@ -563,6 +594,10 @@ fn read_plan(p: &Reconstruct) -> Result<Value> {
         v["input"] = json!({"kind":"step","path":path,"sha256":sha});
         Ok(v)
     } else {
+        ensure!(
+            p.mode != Some(RecoveryMode::Machined),
+            "Machined mode requires a single local STEP file"
+        );
         p.source.read(|_,_,c|{
             let coll=c.obj("SurfaceBodies")?;
             let mut bodies=vec![];

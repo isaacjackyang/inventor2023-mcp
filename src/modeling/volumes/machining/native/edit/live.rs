@@ -12,7 +12,13 @@ pub(super) struct Review {
 
 fn angle(f: &Obj, second: bool) -> Result<(Sense, f64, bool)> {
     let extent = f.obj(if second { "ExtentTwo" } else { "Extent" })?;
-    let direction = match extent.int("Direction")? {
+    let raw = extent.int("Direction")?;
+    let native = if second {
+        crate::modeling::revolution::native_second(f.obj("Extent")?.int("Direction")?, raw)?
+    } else {
+        raw
+    };
+    let direction = match native {
         20993 => Sense::Positive,
         20994 => Sense::Negative,
         20995 => Sense::Symmetric,
@@ -100,7 +106,17 @@ fn inspect(c: &Obj, t: &CutTarget, require_users: bool) -> Result<(Obj, State, V
     let definition = match t.kind {
         Family::Revolve => {
             ids["axis"] = json!(key(&f.obj("AxisEntity")?)?);
-            revolve(&f)?
+            if matches!(f.int("ExtentType")?, 20741 | 20742) {
+                match RevolveLimit::read(c, &f) {
+                    Ok(extent) => Definition::RevolveLimit { extent },
+                    Err(err) => Definition::RevolvePlanes {
+                        stops: stops::Planes::read(c, &f)
+                            .with_context(|| format!("Revolve boundary: {err}"))?,
+                    },
+                }
+            } else {
+                revolve(&f)?
+            }
         }
         Family::Sweep => {
             let def = f.obj("Definition")?;
@@ -298,7 +314,33 @@ pub(super) fn plan(
             "Exact weighted preview only. Inventor 2023 IAM fixed spline edits can discard weights. Specify polynomial_tolerance_mm on the affected segment to review a bounded polynomial alternative."
         );
     } else if let Some(change) = change {
+        if matches!(
+            change,
+            Change::Revolve { .. } | Change::RevolveSector { .. }
+        ) && matches!(&state.definition,Definition::Revolve{extent,..} if extent.opposite_deg.is_some() || extent.direction == Sense::Symmetric)
+        {
+            report["angle_guard"] = limits::angle_guard(x.c, &f)?;
+        }
         match change {
+            Change::RevolveLimit {
+                extent,
+                geometry_version,
+            } => {
+                ensure!(
+                    geometry_version == &version,
+                    "Assembly changed since face selection"
+                );
+                report["limit_guard"] = extent.guard(x.c, &f)?;
+            }
+            Change::RevolvePlanes {
+                geometry_version, ..
+            } => {
+                ensure!(*geometry_version == version, "Stale stop planes");
+                let Definition::RevolvePlanes { stops } = &state.definition else {
+                    bail!("Missing original stop planes")
+                };
+                report["stop_guard"] = stops.guard(x.c, &f)?;
+            }
             Change::RevolveSector { .. } => report["sector_guard"] = sector::guard(x.c, &f)?,
             Change::SweepRoute { .. } | Change::SweepSpline { .. } => {
                 report["route_guard"] = route::apply(x, &f, change, &next, None)?
@@ -376,8 +418,43 @@ fn move_centers(x: &Ctx<'_>, f: &Obj, moves: &[Relocate]) -> Result<()> {
     s.call("Solve", vec![])?;
     Ok(())
 }
-pub(super) fn apply(x: &Ctx<'_>, p: &CutEdit, r: Review) -> Result<Value> {
+pub(super) fn apply(x: &Ctx<'_>, p: &CutEdit, mut r: Review) -> Result<Value> {
+    let guard = &r.report["angle_guard"];
+    if !guard.is_null() {
+        ensure!(
+            limits::angle_guard(x.c, &r.f)? == *guard,
+            "Revolve angle parameters changed before writing"
+        );
+    }
     match (&p.change, &r.original) {
+        (
+            Change::RevolvePlanes {
+                geometry_version, ..
+            },
+            Definition::RevolvePlanes { stops },
+        ) => {
+            ensure!(
+                x.c.text("ModelGeometryVersion")? == *geometry_version,
+                "Stale stop selection"
+            );
+            let Definition::RevolvePlanes { stops: next } = &r.next.definition else {
+                bail!("Missing approved stop planes")
+            };
+            stops.apply(x, &r.f, next, &r.report["stop_guard"])?;
+        }
+        (
+            Change::RevolveLimit {
+                extent,
+                geometry_version,
+            },
+            Definition::RevolveLimit { .. },
+        ) => {
+            ensure!(
+                x.c.text("ModelGeometryVersion")? == *geometry_version,
+                "Stale face selection"
+            );
+            extent.apply(x.c, &r.f, &r.report["limit_guard"])?;
+        }
         (
             Change::RevolveSector { .. },
             Definition::Revolve {
@@ -486,6 +563,7 @@ pub(super) fn apply(x: &Ctx<'_>, p: &CutEdit, r: Review) -> Result<Value> {
         ids == expected,
         "Feature, sketch or participant identities changed"
     );
+    spline::resolve_fits(&mut r.next, &r.original, &actual, &p.change)?;
     ensure!(
         r.next.matches(&actual),
         "Actual feature definition differs from the approved edit"
@@ -500,29 +578,42 @@ pub(super) fn apply(x: &Ctx<'_>, p: &CutEdit, r: Review) -> Result<Value> {
             route_regenerated(&r.report["route_guard"], &guard),
             "Changed feature order, parameters, path endpoints or constraints"
         );
-        if matches!(
-            guard["path"]["mode"].as_str(),
-            Some("driving_chain" | "driving_bend")
-        ) {
-            let Definition::Sweep { path, .. } = &r.next.definition else {
-                bail!("Missing approved sweep path")
-            };
+        let Definition::Sweep { path, guide } = &r.next.definition else {
+            bail!("Missing approved sweep route")
+        };
+        let mut report_guard = false;
+        for (role, chain) in [("path", Some(path)), ("guide", guide.as_ref())] {
+            if !driven_chain(&guard[role]) {
+                continue;
+            }
+            let chain = chain.context("Missing approved sweep rail")?;
             ensure!(
-                chain_targets_match(
-                    &guard,
-                    path.iter()
+                side_targets_match(
+                    &guard[role],
+                    chain
+                        .iter()
                         .map(route::driving_size)
                         .collect::<Result<Vec<_>>>()?
                         .into_iter()
                 ),
                 "Sweep user length differs from the approved segment length"
             );
-            if guard["path"]["segments"].as_array().is_some_and(|s| {
-                s.iter()
-                    .any(|r| r["orientation"] == "tangent_turn" || r["formula"].is_string())
-            }) {
-                solved_route = Some(guard);
+            if role == "guide"
+                || guard[role]["mode"] == "driving_rail"
+                || guard[role]["segments"].as_array().is_some_and(|s| {
+                    s.iter().any(|r| {
+                        r["orientation"] == "tangent_turn"
+                            || r["orientation"] == "radial_turn"
+                            || r["formula"].is_string()
+                            || r["joint_alignment"].is_object()
+                    })
+                })
+            {
+                report_guard = true;
             }
+        }
+        if report_guard {
+            solved_route = Some(guard);
         }
     }
     if matches!(
@@ -532,6 +623,25 @@ pub(super) fn apply(x: &Ctx<'_>, p: &CutEdit, r: Review) -> Result<Value> {
         ensure!(
             r.report["hole_history"] == feature_history(x.c, &f)?,
             "Changed feature order or sketch identities"
+        );
+    }
+    let guard = &r.report["angle_guard"];
+    if !guard.is_null() {
+        ensure!(
+            limits::angle_guard(x.c, &f)? == *guard,
+            "Native angle parameters changed identity"
+        );
+    }
+    if let Definition::RevolvePlanes { stops } = &actual.definition {
+        ensure!(
+            stops.guard(x.c, &f)? == r.report["stop_guard"],
+            "Changed stop or section identity"
+        );
+    }
+    if let Change::RevolveLimit { extent, .. } = &p.change {
+        ensure!(
+            extent.guard(x.c, &f)? == r.report["limit_guard"],
+            "Revolve boundary or feature history changed"
         );
     }
     if matches!(p.change, Change::RevolveSector { .. }) {
@@ -686,14 +796,54 @@ fn system_length(users: &[Value], formula: &Value) -> Option<f64> {
 
 // Only literal rows can be written. A dimension referring to user lengths
 // keeps its formula, even if the inputs have no rows in SweepFeature.Parameters.
+fn driven_chain(side: &Value) -> bool {
+    matches!(
+        side["mode"].as_str(),
+        Some("driving_chain" | "driving_bend" | "driving_rail")
+    )
+}
+
 fn chain_writes(guard: &Value) -> Option<Vec<usize>> {
-    let path = &guard["path"];
+    let mut keys = BTreeSet::new();
+    let mut names = BTreeSet::new();
+    let mut writes = Vec::new();
+    let mut scope = None;
+    for role in ["path", "guide"] {
+        let side = &guard[role];
+        if !driven_chain(side) {
+            continue;
+        }
+        if scope
+            .replace(&side["scope"])
+            .is_some_and(|old| old != &side["scope"])
+        {
+            return None;
+        }
+        writes.extend(side_writes(
+            &guard["parameters"],
+            side,
+            &mut keys,
+            &mut names,
+        )?);
+    }
+    scope.map(|_| writes)
+}
+
+// A rail may share a model state with its path. Each sketch, constraint,
+// dimension and driving user parameter still has a single owning chain.
+fn side_writes(
+    history_rows: &Value,
+    path: &Value,
+    keys: &mut BTreeSet<String>,
+    names: &mut BTreeSet<String>,
+) -> Option<Vec<usize>> {
     let segments = path["segments"].as_array()?;
     let vertices = path["vertex_keys"].as_array()?;
     let scope = &path["scope"];
     let members = scope["member_count"].as_i64()?;
     let edit_scope = scope["edit_scope"].as_i64()?;
-    if !(2..=128).contains(&segments.len())
+    if !(1..=128).contains(&segments.len())
+        || (segments.len() == 1) != (path["mode"] == "driving_rail")
         || vertices.len() != segments.len() + 1
         || scope["model_state"].as_str()?.trim().is_empty()
         || members < 1
@@ -701,7 +851,7 @@ fn chain_writes(guard: &Value) -> Option<Vec<usize>> {
     {
         return None;
     }
-    let rows = guard["parameters"].as_array()?;
+    let rows = history_rows.as_array()?;
     let mut history = BTreeMap::new();
     for (i, row) in rows.iter().enumerate() {
         let name = row[0].as_str()?;
@@ -713,7 +863,6 @@ fn chain_writes(guard: &Value) -> Option<Vec<usize>> {
             return None;
         }
     }
-    let mut keys = BTreeSet::new();
     let mut unique = |v: &Value| {
         let key = v.as_str()?;
         (!key.trim().is_empty() && keys.insert(key.to_owned())).then_some(())
@@ -730,27 +879,36 @@ fn chain_writes(guard: &Value) -> Option<Vec<usize>> {
     let mut previous = None;
     let bends = path["mode"] == "driving_bend";
     let mut has_arc = false;
-    if !matches!(
-        path["mode"].as_str(),
-        Some("driving_chain" | "driving_bend")
-    ) {
+    if !driven_chain(path) {
         return None;
     }
     for (at, segment) in segments.iter().enumerate() {
         unique(&segment["dimension_key"])?;
         unique(&segment["parameter_key"])?;
         let orientation = segment["orientation"].as_str()?;
-        let variable = orientation == "tangent_turn";
-        let follows_turn = at > 0 && segments[at - 1]["orientation"] == "tangent_turn";
+        let radial = orientation == "radial_turn";
+        let variable = radial || orientation == "tangent_turn";
+        let prior_radial = at > 0 && segments[at - 1]["orientation"] == "radial_turn";
+        // Central angles also work without straight legs between bends.
+        // Only the end of a radial run needs an aligned exit line.
+        let follows_turn = (prior_radial && !radial)
+            || (at > 0 && segments[at - 1]["orientation"] == "tangent_turn");
         if (orientation == "aligned") != follows_turn || variable != segment.get("angle").is_some()
         {
+            return None;
+        }
+        let joint = at > 0
+            && (orientation == "quarter_turn" || radial)
+            && segments[at - 1]["orientation"] == "quarter_turn";
+        if segment.as_object()?.contains_key("joint_alignment") != joint {
             return None;
         }
         if variable || orientation == "quarter_turn" {
             if !bends
                 || at == 0
                 || at + 1 == segments.len()
-                || segments[at - 1]["orientation"] == "quarter_turn"
+                || (orientation == "tangent_turn"
+                    && segments[at - 1]["orientation"] == "quarter_turn")
                 || ["line_key", "axis_key"]
                     .iter()
                     .any(|k| segment.get(*k).is_some())
@@ -763,7 +921,32 @@ fn chain_writes(guard: &Value) -> Option<Vec<usize>> {
             let [incoming, outgoing] = segment["tangent_keys"].as_array()?.as_slice() else {
                 return None;
             };
-            unique(incoming)?;
+            if joint {
+                // Exactly one shared constraint at this seam. It must equal
+                // the immediately preceding outgoing tangent, never any
+                // arbitrary previous identity. The alignment fixes one DOF.
+                let j = &segment["joint_alignment"];
+                let axis = j["axis"].as_str()?;
+                if incoming != &segments[at - 1]["tangent_keys"][1]
+                    || !matches!(j["link"].as_str()?, "entry" | "exit" | "centers")
+                    || !matches!(axis, "horizontal" | "vertical")
+                    || Some(axis) != previous
+                {
+                    return None;
+                }
+                unique(&j["key"])?;
+                previous = Some(if axis == "horizontal" {
+                    "vertical"
+                } else {
+                    "horizontal"
+                });
+            } else if prior_radial {
+                if !radial || incoming != &segments[at - 1]["tangent_keys"][1] {
+                    return None;
+                }
+            } else {
+                unique(incoming)?;
+            }
             unique(outgoing)?;
             if variable {
                 let angle = &segment["angle"];
@@ -876,7 +1059,13 @@ fn chain_writes(guard: &Value) -> Option<Vec<usize>> {
             }
         }
     }
-    (selected && bends == has_arc && !users.keys().any(|id| models.contains(id))).then_some(writes)
+    (selected
+        && bends == has_arc
+        && models
+            .into_iter()
+            .chain(users.into_keys())
+            .all(|name| names.insert(name)))
+    .then_some(writes)
 }
 
 fn stable_chain_route(guard: &Value) -> Option<Value> {
@@ -885,7 +1074,16 @@ fn stable_chain_route(guard: &Value) -> Option<Value> {
     for i in writes {
         stable["parameters"][i][1] = Value::Null;
     }
-    for segment in stable["path"]["segments"].as_array_mut()? {
+    for role in ["path", "guide"] {
+        if driven_chain(&stable[role]) {
+            stable_inputs(&mut stable[role])?;
+        }
+    }
+    Some(stable)
+}
+
+fn stable_inputs(side: &mut Value) -> Option<()> {
+    for segment in side["segments"].as_array_mut()? {
         if segment["edited"] != true {
             continue;
         }
@@ -901,48 +1099,50 @@ fn stable_chain_route(guard: &Value) -> Option<Value> {
             user["value_mm"] = Value::Null;
         }
     }
-    Some(stable)
+    Some(())
 }
 
 // The pre-write guard records current values. Compare solved user lengths
 // against the separately approved geometry, including every shared use.
+#[cfg(test)]
 fn chain_targets_match(guard: &Value, lengths: impl ExactSizeIterator<Item = f64>) -> bool {
-    guard["path"]["segments"]
-        .as_array()
-        .is_some_and(|segments| {
-            segments.len() == lengths.len()
-                && segments.iter().zip(lengths).all(|(segment, target)| {
-                    let Some(inputs) = chain_inputs(segment) else {
-                        return false;
-                    };
-                    let [user] = inputs else {
-                        return inputs.is_empty()
-                            || system_length(inputs, &segment["formula"])
-                                .is_some_and(|mm| (mm - target).abs() < EPS);
-                    };
-                    let Some(mm) = user["value_mm"].as_f64() else {
-                        return false;
-                    };
-                    if segment["formula"].is_null() {
-                        return (mm - target).abs() < EPS;
-                    }
-                    let (Some(formula), Some(driver)) =
-                        (segment["formula"].as_str(), user["name"].as_str())
-                    else {
-                        return false;
-                    };
-                    linked::check_affine_length(formula, driver, mm, target).is_ok()
-                })
-        })
+    side_targets_match(&guard["path"], lengths)
+}
+fn side_targets_match(side: &Value, lengths: impl ExactSizeIterator<Item = f64>) -> bool {
+    side["segments"].as_array().is_some_and(|segments| {
+        segments.len() == lengths.len()
+            && segments.iter().zip(lengths).all(|(segment, target)| {
+                let Some(inputs) = chain_inputs(segment) else {
+                    return false;
+                };
+                let [user] = inputs else {
+                    return inputs.is_empty()
+                        || system_length(inputs, &segment["formula"])
+                            .is_some_and(|mm| (mm - target).abs() < EPS);
+                };
+                let Some(mm) = user["value_mm"].as_f64() else {
+                    return false;
+                };
+                if segment["formula"].is_null() {
+                    return (mm - target).abs() < EPS;
+                }
+                let (Some(formula), Some(driver)) =
+                    (segment["formula"].as_str(), user["name"].as_str())
+                else {
+                    return false;
+                };
+                linked::check_affine_length(formula, driver, mm, target).is_ok()
+            })
+    })
 }
 
 // Keep raw expressions in the fingerprint and pre-write comparison. After
 // the native geometry readback only approved literals may have changed.
 fn route_regenerated(approved: &Value, actual: &Value) -> bool {
-    if matches!(
-        approved["path"]["mode"].as_str(),
-        Some("driving_chain" | "driving_bend")
-    ) {
+    if ["path", "guide"]
+        .iter()
+        .any(|&role| driven_chain(&approved[role]))
+    {
         return stable_chain_route(approved)
             .is_some_and(|old| stable_chain_route(actual).is_some_and(|new| new == old));
     }
@@ -1039,6 +1239,195 @@ mod route_checks {
             .unwrap()
             .push(json!(["d19", "60 deg"]));
         guard
+    }
+
+    #[test]
+    fn both_driven_rails_are_authorized_as_one_edit() {
+        let mut g = chain_guard();
+        let mut rail = json!({
+            "mode":"driving_chain","sketch_key":"rail","ground_key":"r-ground",
+            "scope":g["path"]["scope"],"vertex_keys":["r0","r1","r2"],
+            "segments":[
+                {"line_key":"r-l1","axis_key":"r-a1","dimension_key":"r-d1","parameter_key":"r-k1",
+                 "parameter":"d30","units":"mm","orientation":"vertical","edited":false,"reversed":true},
+                {"line_key":"r-l2","axis_key":"r-a2","dimension_key":"r-d2","parameter_key":"r-k2",
+                 "parameter":"d31","units":"mm","orientation":"horizontal","edited":true,"reversed":false}
+            ]
+        });
+        g["parameters"]
+            .as_array_mut()
+            .unwrap()
+            .extend([json!(["d30", "8 mm"]), json!(["d31", "5 mm"])]);
+        g["guide"] = rail.take();
+        assert_eq!(chain_writes(&g).unwrap(), [4, 1, 6]);
+        let mut solved = g.clone();
+        solved["parameters"][4][1] = json!("9 mm");
+        solved["parameters"][6][1] = json!("3 mm");
+        assert!(route_regenerated(&g, &solved));
+        assert!(authorize_route(Some(&g), &solved).is_err());
+        solved["parameters"][5][1] = json!("2 mm");
+        assert!(!route_regenerated(&g, &solved));
+        for (ptr, value) in [
+            ("/guide/sketch_key", json!("sketch")),
+            ("/guide/segments/1/parameter", json!("d11")),
+            ("/guide/segments/0/axis_key", json!("axis-0")),
+            ("/guide/vertex_keys/0", json!("p0")),
+            ("/guide/scope/model_state", json!("Secondary")),
+        ] {
+            let mut bad = g.clone();
+            *bad.pointer_mut(ptr).unwrap() = value;
+            assert!(chain_writes(&bad).is_none(), "{ptr}");
+        }
+        g.as_object_mut().unwrap().remove("path");
+        assert_eq!(chain_writes(&g).unwrap(), [6]);
+
+        // A guide can consist of just one independently driven line.
+        g["guide"]["segments"].as_array_mut().unwrap().remove(0);
+        g["guide"]["vertex_keys"].as_array_mut().unwrap().remove(0);
+        assert!(chain_writes(&g).is_none());
+        g["guide"]["mode"] = json!("driving_rail");
+        assert_eq!(chain_writes(&g).unwrap(), [6]);
+        let mut after = g.clone();
+        after["parameters"][6][1] = json!("7 mm");
+        assert!(route_regenerated(&g, &after));
+        after["parameters"][5][1] = json!("4 mm");
+        assert!(!route_regenerated(&g, &after));
+    }
+
+    #[test]
+    fn alignment_at_the_end_of_a_fixed_bend_allows_the_next_angle_to_vary() {
+        let mut g = turn_guard();
+        g["path"]["segments"][1]["orientation"] = json!("radial_turn");
+        g["path"]["segments"][1]["joint_alignment"] =
+            json!({"axis":"horizontal","key":"seam","link":"centers"});
+        g["path"]["segments"][1]["tangent_keys"][0] = json!("seam-tangent");
+        g["path"]["segments"].as_array_mut().unwrap().insert(1,json!({
+            "arc_key":"entry","center_key":"entry-center","tangent_keys":["first","seam-tangent"],
+            "dimension_key":"entry-d","parameter_key":"entry-p","parameter":"r1","units":"mm",
+            "orientation":"quarter_turn","reversed":false,"edited":true
+        }));
+        g["parameters"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(["r1", "3 mm"]));
+        g["path"]["vertex_keys"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("v4"));
+        assert_eq!(chain_writes(&g).unwrap(), [6, 5]);
+        let mut solved = g.clone();
+        solved["parameters"][5][1] = json!("70 deg");
+        solved["parameters"][6][1] = json!("4 mm");
+        assert!(route_regenerated(&g, &solved));
+        solved["path"]["segments"][2]["tangent_keys"][0] = json!("incoming");
+        assert!(chain_writes(&solved).is_none());
+        g["path"]["segments"][2]
+            .as_object_mut()
+            .unwrap()
+            .remove("joint_alignment");
+        assert!(chain_writes(&g).is_none());
+    }
+
+    #[test]
+    fn two_turns_share_the_middle_line_but_never_their_dimension_keys_or_permissions() {
+        let mut guard = turn_guard();
+        guard["path"]["vertex_keys"] = json!(["p0", "p1", "p2", "p3", "p4", "p5"]);
+        guard["path"]["segments"].as_array_mut().unwrap().extend([
+            json!({
+                "arc_key":"arc-3","center_key":"c3","tangent_keys":["in3","out3"],
+                "dimension_key":"dim-3","parameter_key":"param-3","parameter":"d20","units":"in",
+                "orientation":"tangent_turn","reversed":false,"edited":false,
+                "angle":{"parameter":"d21","dimension_key":"turn3","parameter_key":"pa3",
+                     "units":"deg","edited":true,"first_is_entry":false,"supplementary":true}
+            }),
+            json!({
+                "line_key":"line-4","dimension_key":"dim-4","parameter_key":"param-4",
+                "parameter":"d22","units":"in","orientation":"aligned","reversed":true,"edited":false
+            }),
+        ]);
+        guard["parameters"].as_array_mut().unwrap().extend([
+            json!(["d22", "6 mm"]),
+            json!(["d21", "75 deg"]),
+            json!(["d20", "2 mm"]),
+        ]);
+        assert_eq!(chain_writes(&guard).unwrap(), [5, 7]);
+        let mut solved = guard.clone();
+        solved["parameters"][5][1] = json!("55 deg");
+        solved["parameters"][7][1] = json!("30 deg");
+        assert!(route_regenerated(&guard, &solved));
+        assert!(authorize_route(Some(&guard), &solved).is_err());
+        for (path, value) in [
+            ("/parameters/8/1", json!("2.5 mm")),
+            ("/parameters/1/1", json!("9 mm")),
+            ("/path/segments/3/angle/parameter_key", json!("pa")),
+            ("/path/segments/3/angle/dimension_key", json!("angle")),
+            ("/path/segments/3/angle/first_is_entry", json!(true)),
+            ("/path/segments/3/angle/supplementary", json!(false)),
+            ("/path/segments/3/tangent_keys/0", json!("outgoing")),
+            ("/path/segments/2/line_key", json!("line-4")),
+        ] {
+            let mut changed = solved.clone();
+            *changed.pointer_mut(path).unwrap() = value;
+            assert!(!route_regenerated(&guard, &changed), "{path}");
+        }
+        for g in [&mut guard, &mut solved] {
+            g["path"]["segments"][3]["angle"]["edited"] = json!(false);
+        }
+        assert_eq!(chain_writes(&guard).unwrap(), [5]);
+        assert!(!route_regenerated(&guard, &solved));
+    }
+
+    #[test]
+    fn three_adjacent_radial_turns_keep_their_tangent_and_driver_identities() {
+        let mut g = turn_guard();
+        g["path"]["segments"][1]["orientation"] = json!("radial_turn");
+        g["path"]["vertex_keys"] = json!(["p0", "p1", "p2", "p3", "p4", "p5"]);
+        for i in 2..=3 {
+            let incoming = if i == 2 { "outgoing" } else { "out2" };
+            let segment = json!({
+                "arc_key":format!("a{i}"),"center_key":format!("c{i}"),
+                "tangent_keys":[incoming, format!("out{i}")],
+                "dimension_key":format!("rd{i}"),"parameter_key":format!("rp{i}"),
+                "parameter":format!("r{i}"),"units":"mm","orientation":"radial_turn",
+                "edited":i==2,"reversed":i==3,
+                "angle":{"parameter":format!("turn{i}"),"dimension_key":format!("ad{i}"),
+                          "parameter_key":format!("ap{i}"),"units":"deg","edited":i==3,
+                          "first_is_entry":true,"supplementary":false}
+            });
+            g["path"]["segments"]
+                .as_array_mut()
+                .unwrap()
+                .insert(i, segment);
+            g["parameters"].as_array_mut().unwrap().extend([
+                json!([format!("r{i}"), "3 mm"]),
+                json!([format!("turn{i}"), "60 deg"]),
+            ]);
+        }
+        assert_eq!(chain_writes(&g).unwrap(), [5, 6, 9]);
+        let mut next = g.clone();
+        for (i, text) in [(5, "88 deg"), (6, "4 mm"), (9, "63 deg")] {
+            next["parameters"][i][1] = json!(text);
+        }
+        assert!(route_regenerated(&g, &next));
+        assert!(authorize_route(Some(&g), &next).is_err());
+        for (pointer, value) in [
+            ("/path/segments/1/orientation", json!("tangent_turn")),
+            ("/path/segments/2/angle/dimension_key", json!("angle")),
+            ("/path/segments/2/joint_alignment", json!({})),
+            ("/path/segments/3/tangent_keys/0", json!("outgoing")),
+            ("/path/segments/3/angle/parameter", json!("turn2")),
+            ("/path/segments/4/orientation", json!("horizontal")),
+        ] {
+            let mut bad = g.clone();
+            if pointer.ends_with("joint_alignment") {
+                bad["path"]["segments"][2]["joint_alignment"] = value;
+            } else {
+                *bad.pointer_mut(pointer).unwrap() = value;
+            }
+            assert!(chain_writes(&bad).is_none(), "{pointer}");
+        }
+        next["parameters"][7][1] = json!("77 deg");
+        assert!(!route_regenerated(&g, &next));
     }
 
     #[test]
@@ -1148,6 +1537,48 @@ mod route_checks {
             *broken.pointer_mut(pointer).unwrap() = json!("21 mm");
             assert!(!route_regenerated(&old, &broken), "{pointer}");
         }
+    }
+
+    #[test]
+    fn paired_arcs_only_share_their_common_tangent() {
+        let mut g = bend_guard();
+        g["path"]["segments"][2]["orientation"] = json!("horizontal");
+        g["path"]["segments"].as_array_mut().unwrap().insert(
+            2,
+            json!({
+                "arc_key":"arc-2","center_key":"center-2","tangent_keys":["outgoing","second"],
+                "joint_alignment":{"axis":"horizontal","key":"joint","link":"entry"},
+                "dimension_key":"dim-3","parameter_key":"param-3","parameter":"d13","units":"mm",
+                "orientation":"quarter_turn","reversed":false,"edited":true
+            }),
+        );
+        g["path"]["vertex_keys"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!("p4"));
+        g["parameters"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!(["d13", "3 mm"]));
+        assert_eq!(chain_writes(&g).unwrap(), [4, 2, 5, 1]);
+        let mut solved = g.clone();
+        solved["parameters"][5][1] = json!("4 mm");
+        assert!(route_regenerated(&g, &solved));
+        for (path, v) in [
+            ("/path/segments/2/joint_alignment", Value::Null),
+            ("/path/segments/2/joint_alignment/key", json!("p2")),
+            ("/path/segments/2/joint_alignment/axis", json!("vertical")),
+            ("/path/segments/2/joint_alignment/link", json!("unrelated")),
+            ("/path/segments/2/tangent_keys/0", json!("different")),
+            ("/path/segments/2/tangent_keys/1", json!("incoming")),
+            ("/path/segments/3/orientation", json!("vertical")),
+        ] {
+            let mut bad = g.clone();
+            *bad.pointer_mut(path).unwrap() = v;
+            assert!(chain_writes(&bad).is_none(), "{path}");
+        }
+        solved["path"]["segments"][2]["joint_alignment"]["key"] = json!("different");
+        assert!(!route_regenerated(&g, &solved));
     }
 
     #[test]

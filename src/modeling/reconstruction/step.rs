@@ -291,6 +291,8 @@ impl<'a> Reader<'a> {
             transverse: HashSet::new(),
             curves: BTreeMap::new(),
             samples: 0,
+            rims: radial::Rims::default(),
+            shoulder_lines: HashSet::new(),
         };
         let shell = self.get(
             self.get(id, &["MANIFOLD_SOLID_BREP"])?.link(1)?,
@@ -407,6 +409,12 @@ impl<'a> Reader<'a> {
                             "Edge not on STEP plane #{face}"
                         );
                     }
+                    if surface.name == "PLANE"
+                        && matches!(e, Edge::Line(..))
+                        && let Some(g) = drilled.as_deref_mut()
+                    {
+                        g.shoulder_lines.insert(key);
+                    }
                     edges.push(e);
                 }
                 ensure!(first == last, "Open STEP wire");
@@ -520,6 +528,16 @@ impl<'a> Reader<'a> {
             if surface.name == "PLANE" {
                 b.plane(if same { z } else { mul(z, -1.) }, loops)
             } else {
+                let edges = loops.into_iter().flatten().collect();
+                if let Some(g) = drilled.as_deref_mut() {
+                    ensure!(
+                        surface.name == "CYLINDRICAL_SURFACE",
+                        "Expected a drilled cylinder"
+                    );
+                    g.rims
+                        .wall(base, z, number(surface.at(2)?)? * self.scale, !same, edges)?;
+                    continue;
+                }
                 b.wall(
                     base,
                     z,
@@ -535,7 +553,7 @@ impl<'a> Reader<'a> {
                         0.
                     },
                     !same,
-                    loops.into_iter().flatten().collect(),
+                    edges,
                 )
             }
             .with_context(|| format!("STEP face #{face}"))?;
@@ -594,6 +612,20 @@ pub(super) fn read(path: &str, p: &Reconstruct) -> Result<(Value, String)> {
     ensure!(raw.len() as u64 <= MAX, "STEP larger than 32 MiB");
     let text = clean(&raw)?;
     let (reader, solid) = Reader::parse(&text)?;
+    if p.mode == Some(RecoveryMode::Machined) {
+        ensure!(
+            ![
+                "EXTERNAL_",
+                "EXTERNALLY_",
+                "DOCUMENT_FILE(",
+                "APPLIED_DOCUMENT_REFERENCE("
+            ]
+            .iter()
+            .any(|name| text.contains(name)),
+            "Machined mode requires a self-contained STEP solid"
+        );
+        return Ok((machined::plan(&raw, p)?, references::hash(&raw)));
+    }
     if p.mode == Some(RecoveryMode::Rounded) || text.contains("TOROIDAL_SURFACE(") {
         let mut lathe = vec![];
         reader.shell(solid, None, Some(&mut lathe), None)?;
@@ -607,9 +639,20 @@ pub(super) fn read(path: &str, p: &Reconstruct) -> Result<(Value, String)> {
                     None | Some(RecoveryMode::Auto | RecoveryMode::Hybrid)
                 ) =>
         {
+            // A clipped cylinder may have spline pcurves on a surface
+            // while every 3D edge is conic. Let the shell reader resolve
+            // the real edges before trying a mixed spline/ellipse drilling.
             let mut surfaces = vec![];
-            reader.shell(solid, None, None, Some(&mut surfaces))?;
-            bevel::plan(&surfaces, None, p)?
+            match reader.shell(solid, None, None, Some(&mut surfaces)) {
+                Ok(_) => bevel::plan(&surfaces, None, p)?,
+                Err(_)
+                    if p.mode != Some(RecoveryMode::Hybrid)
+                        && text.contains("B_SPLINE_CURVE_WITH_KNOTS(") =>
+                {
+                    reader.drilled(solid)?.plan(p)?
+                }
+                Err(e) => return Err(e),
+            }
         }
         Ok(body) => recover(vec![(1, body)], p)?,
         Err(e) if text.contains("B_SPLINE_CURVE_WITH_KNOTS(") => {
@@ -629,21 +672,33 @@ struct RadialShell {
     transverse: HashSet<Id>,
     curves: BTreeMap<Id, Vec<P3>>,
     samples: usize,
+    rims: radial::Rims,
+    shoulder_lines: HashSet<Id>,
 }
 impl RadialShell {
     fn validate(&self, key: Id, sides: &[(Id, bool)]) -> Result<()> {
         let Some(points) = self.curves.get(&key) else {
             if self.transverse.contains(&sides[0].0) || self.transverse.contains(&sides[1].0) {
-                ensure!(sides[0].0 == sides[1].0, "Non-seam edge on drilled wall");
+                ensure!(
+                    sides[0].0 == sides[1].0 || self.shoulder_lines.contains(&key),
+                    "Non-seam edge on drilled wall"
+                );
             }
             return Ok(());
         };
         ensure!(
-            self.transverse.contains(&sides[0].0) != self.transverse.contains(&sides[1].0),
-            "Expected two different cylinder families"
+            self.transverse.contains(&sides[0].0) || self.transverse.contains(&sides[1].0),
+            "Expected a transverse cylinder"
         );
-        for &(face, _) in sides {
-            let s = self.cylinders.get(&face).context("Non-cylindrical trim")?;
+        let [first, second] = [sides[0].0, sides[1].0].map(|id| self.cylinders.get(&id));
+        let (Some(first), Some(second)) = (first, second) else {
+            bail!("Non-cylindrical trim")
+        };
+        ensure!(
+            !parallel(first.direction, second.direction),
+            "Duplicated cylinder intersection"
+        );
+        for s in [first, second] {
             ensure!(
                 points
                     .iter()
@@ -669,6 +724,8 @@ impl<'a> Reader<'a> {
             transverse: HashSet::new(),
             curves: BTreeMap::new(),
             samples: 0,
+            rims: radial::Rims::default(),
+            shoulder_lines: HashSet::new(),
         };
         let mut axis = None;
         let mut inside = HashSet::new();
@@ -707,22 +764,23 @@ impl<'a> Reader<'a> {
         let mut drills = vec![];
         for (&id, &s) in &group.cylinders {
             if !parallel(axis, s.direction) {
-                ensure!(
-                    dot(axis, s.direction).abs() < 1e-7 && inside.contains(&id),
-                    "Expected inward radial cylinder"
-                );
+                ensure!(inside.contains(&id), "Expected inward transverse cylinder");
                 group.transverse.insert(id);
                 drills.push(s);
             }
         }
         ensure!(!drills.is_empty(), "No radial cylinders");
-        let blank = self.body(id, Some(&mut group))?;
+        let mut blank = self.body(id, Some(&mut group))?;
+        let (interrupted, generators) = group.rims.finish(&mut blank, &drills, axis)?;
+        ensure!(
+            group.shoulder_lines.len() == generators,
+            "Unexpected shoulder generators"
+        );
         ensure!(!group.curves.is_empty(), "Missing intersection curves");
-        Ok(radial::Input::from_step(
-            blank,
-            drills,
-            group.curves.into_values().collect(),
-        ))
+        Ok(
+            radial::Input::from_step(blank, drills, group.curves.into_values().collect())
+                .interrupted(interrupted),
+        )
     }
     fn spline_trim(&self, edge: &Record<'a>, key: Id, group: &mut RadialShell) -> Result<bool> {
         if group.curves.contains_key(&key) {
@@ -735,14 +793,27 @@ impl<'a> Reader<'a> {
                 "SEAM_CURVE",
                 "LINE",
                 "CIRCLE",
+                "ELLIPSE",
                 "B_SPLINE_CURVE_WITH_KNOTS",
             ],
         )?;
         if matches!(curve.name, "SURFACE_CURVE" | "SEAM_CURVE") {
             curve = self.get(
                 curve.link(1)?,
-                &["LINE", "CIRCLE", "B_SPLINE_CURVE_WITH_KNOTS"],
+                &["LINE", "CIRCLE", "ELLIPSE", "B_SPLINE_CURVE_WITH_KNOTS"],
             )?;
+        }
+        if curve.name == "ELLIPSE" && !group.transverse.is_empty() {
+            // Equal-radius crossings meet in two planar ellipses. Preserve
+            // the actual bounded 3D arc, not its surface pcurves.
+            let trace = self.conic(key, edge)?;
+            group.samples += trace.pts.len();
+            ensure!(
+                group.samples <= 131072,
+                "Intersection sample budget exceeded"
+            );
+            group.curves.insert(key, trace.pts);
+            return Ok(true);
         }
         if curve.name != "B_SPLINE_CURVE_WITH_KNOTS" {
             return Ok(false);
